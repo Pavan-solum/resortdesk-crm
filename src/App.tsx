@@ -273,58 +273,60 @@ export default function App() {
 
       <div className="main">
         <header className="topbar">
-          <div className="topbar-copy">
+          <div className="topbar-row">
             <div className="mobile-brand">
               <BrandMark />
               <span className="brand-name">ResortDesk</span>
             </div>
-            <h1>{TITLES[view].title}</h1>
-            <p>{TITLES[view].subtitle}</p>
-          </div>
-          <div className="topbar-actions">
-            <div className="topbar-staff-wrap">
+            <div className="topbar-actions">
+              <div className="topbar-staff-wrap">
+                <button
+                  type="button"
+                  className="btn btn-secondary topbar-staff"
+                  aria-label={`Signed in as ${currentStaff.name}. Choose sales staff`}
+                  aria-expanded={staffOpen}
+                  aria-haspopup="listbox"
+                  onClick={() => setStaffOpen((o) => !o)}
+                >
+                  <span className="avatar avatar-sm">{currentStaff.initials}</span>
+                  <span className="topbar-staff-name">{currentStaff.name.split(' ')[0]}</span>
+                  <ChevronDown size={14} className="topbar-staff-chevron" aria-hidden />
+                </button>
+                {staffOpen ? (
+                  <div className="staff-menu topbar-staff-menu" role="listbox">
+                    <p className="staff-menu-title">Switch sales staff</p>
+                    {STAFF.map((member) => (
+                      <button
+                        key={member.id}
+                        type="button"
+                        role="option"
+                        aria-selected={member.id === staffId}
+                        className={`staff-menu-item${member.id === staffId ? ' active' : ''}`}
+                        onClick={() => switchStaff(member.id)}
+                      >
+                        <div className="avatar">{member.initials}</div>
+                        <div className="staff-meta">
+                          <strong>{member.name}</strong>
+                          <span>{member.role}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
               <button
                 type="button"
-                className="btn btn-secondary topbar-staff"
-                aria-label={`Signed in as ${currentStaff.name}. Choose sales staff`}
-                aria-expanded={staffOpen}
-                aria-haspopup="listbox"
-                onClick={() => setStaffOpen((o) => !o)}
+                className="btn btn-primary topbar-cta"
+                onClick={() => setShowAdd(true)}
               >
-                <span className="avatar avatar-sm">{currentStaff.initials}</span>
-                <span className="topbar-staff-name">{currentStaff.name.split(' ')[0]}</span>
-                <ChevronDown size={14} className="topbar-staff-chevron" aria-hidden />
+                <Plus size={18} />
+                <span className="topbar-cta-label">Add enquiry</span>
               </button>
-              {staffOpen ? (
-                <div className="staff-menu topbar-staff-menu" role="listbox">
-                  <p className="staff-menu-title">Switch sales staff</p>
-                  {STAFF.map((member) => (
-                    <button
-                      key={member.id}
-                      type="button"
-                      role="option"
-                      aria-selected={member.id === staffId}
-                      className={`staff-menu-item${member.id === staffId ? ' active' : ''}`}
-                      onClick={() => switchStaff(member.id)}
-                    >
-                      <div className="avatar">{member.initials}</div>
-                      <div className="staff-meta">
-                        <strong>{member.name}</strong>
-                        <span>{member.role}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
             </div>
-            <button
-              type="button"
-              className="btn btn-primary topbar-cta"
-              onClick={() => setShowAdd(true)}
-            >
-              <Plus size={18} />
-              <span>Add enquiry</span>
-            </button>
+          </div>
+          <div className="topbar-copy">
+            <h1>{TITLES[view].title}</h1>
+            <p>{TITLES[view].subtitle}</p>
           </div>
         </header>
 
