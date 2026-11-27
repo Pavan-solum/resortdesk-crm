@@ -23,6 +23,7 @@
     "@types/xlsx": "^0.0.35",
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.94.0",
+    "puppeteer-core": "^25.19.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }
