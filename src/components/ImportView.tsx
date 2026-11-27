@@ -100,10 +100,12 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
     const ok =
       file.name.toLowerCase().endsWith('.xlsx') ||
       file.name.toLowerCase().endsWith('.xls') ||
+      file.name.toLowerCase().endsWith('.csv') ||
       file.type.includes('sheet') ||
-      file.type.includes('excel')
+      file.type.includes('excel') ||
+      file.type.includes('csv')
     if (!ok) {
-      onToast('Please choose an .xlsx workbook')
+      onToast('Please choose an .xlsx or .csv workbook')
       return
     }
 
@@ -227,7 +229,7 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
             <input
               ref={inputRef}
               type="file"
-              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
               hidden
               onChange={(e) => void handleFile(e.target.files?.[0])}
             />
