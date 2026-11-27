@@ -8,6 +8,7 @@ import {
   type WorkbookPreview,
 } from '../utils/excel'
 import type { ParsedExcelLead } from '../utils/excel'
+import { formatVisitDate } from '../utils/visit'
 
 interface ImportViewProps {
   existingPhones: Set<string>
@@ -15,32 +16,52 @@ interface ImportViewProps {
   onToast: (message: string) => void
 }
 
+const MAP_FIELDS: Array<{
+  key: keyof Omit<ColumnMapping, 'extras'>
+  label: string
+  required?: boolean
+}> = [
+  { key: 'phone', label: 'Phone', required: true },
+  { key: 'name', label: 'Name' },
+  { key: 'visitDate', label: 'Visit date' },
+  { key: 'purpose', label: 'Purpose of visit' },
+  { key: 'days', label: 'Number of days' },
+  { key: 'people', label: 'Number of people' },
+  { key: 'notes', label: 'Notes' },
+]
+
 async function downloadSampleWorkbook() {
   const XLSX = await import('xlsx')
   const rows = [
     {
       Phone: '9811122233',
       Name: 'Sample Guest',
+      Date: '2025-12-12',
+      'Purpose of visit': 'Family trip',
+      Days: 3,
+      People: 4,
       Notes: 'Prefers lake view',
       Email: 'sample@email.com',
-      'Check-in': '12 Dec',
-      Guests: '4',
     },
     {
       Phone: '9822233344',
       Name: 'Demo Family',
+      Date: '2025-12-20',
+      'Purpose of visit': 'Leisure / holiday',
+      Days: 2,
+      People: 3,
       Notes: 'Weekend enquiry',
       Email: 'family@email.com',
-      'Check-in': '20 Dec',
-      Guests: '3',
     },
     {
       Phone: '9833344455',
       Name: '',
+      Date: '2026-01-05',
+      'Purpose of visit': 'Day picnic',
+      Days: 1,
+      People: 8,
       Notes: 'Call back after 6 PM',
       Email: '',
-      'Check-in': '5 Jan',
-      Guests: '2',
     },
   ]
   const sheet = XLSX.utils.json_to_sheet(rows)
@@ -142,7 +163,17 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
   }
 
   const reserved = new Set(
-    [mapping?.phone, mapping?.name, mapping?.notes].filter(Boolean) as string[],
+    mapping
+      ? [
+          mapping.phone,
+          mapping.name,
+          mapping.notes,
+          mapping.visitDate,
+          mapping.purpose,
+          mapping.days,
+          mapping.people,
+        ].filter(Boolean)
+      : [],
   )
   const extraCandidates = preview?.headers.filter((h) => !reserved.has(h)) ?? []
 
@@ -151,8 +182,8 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
       <section className="panel">
         <h2>Import leads from Excel</h2>
         <p>
-          Upload a workbook, then choose which columns map to Phone, Name, and Notes.
-          You can also pull extra columns into Notes.
+          Upload a workbook, then map Phone, visit date, purpose, days, people, and notes.
+          Extra columns can still be added into Notes.
         </p>
 
         {!preview ? (
@@ -218,54 +249,29 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
               </button>
             </div>
 
-            <div className="mapping-grid">
-              <div className="field">
-                <label htmlFor="map-phone">Phone column *</label>
-                <select
-                  id="map-phone"
-                  value={mapping.phone}
-                  onChange={(e) => updateMapping({ phone: e.target.value })}
-                >
-                  <option value="">Select column…</option>
-                  {preview.headers.map((header) => (
-                    <option key={header} value={header}>
-                      {header}
+            <div className="mapping-grid mapping-grid-wide">
+              {MAP_FIELDS.map((field) => (
+                <div className="field" key={field.key}>
+                  <label htmlFor={`map-${field.key}`}>
+                    {field.label}
+                    {field.required ? ' *' : ''}
+                  </label>
+                  <select
+                    id={`map-${field.key}`}
+                    value={mapping[field.key]}
+                    onChange={(e) => updateMapping({ [field.key]: e.target.value })}
+                  >
+                    <option value="">
+                      {field.required ? 'Select column…' : 'Don’t import'}
                     </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="field">
-                <label htmlFor="map-name">Name column</label>
-                <select
-                  id="map-name"
-                  value={mapping.name}
-                  onChange={(e) => updateMapping({ name: e.target.value })}
-                >
-                  <option value="">Don’t import</option>
-                  {preview.headers.map((header) => (
-                    <option key={header} value={header}>
-                      {header}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="field">
-                <label htmlFor="map-notes">Notes column</label>
-                <select
-                  id="map-notes"
-                  value={mapping.notes}
-                  onChange={(e) => updateMapping({ notes: e.target.value })}
-                >
-                  <option value="">Don’t import</option>
-                  {preview.headers.map((header) => (
-                    <option key={header} value={header}>
-                      {header}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                    {preview.headers.map((header) => (
+                      <option key={header} value={header}>
+                        {header}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
             </div>
 
             {extraCandidates.length > 0 ? (
@@ -303,30 +309,28 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
                     <tr>
                       <th>Phone</th>
                       <th>Name</th>
-                      <th>Notes / extras</th>
+                      <th>Date</th>
+                      <th>Purpose</th>
+                      <th>Days</th>
+                      <th>People</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {previewRows.map((row, index) => {
-                      const extras = mapping.extras
-                        .map((h) => {
-                          const v = previewCell(row, h)
-                          return v === '—' ? '' : `${h}: ${v}`
-                        })
-                        .filter(Boolean)
-                        .join(' · ')
-                      const notesBase = previewCell(row, mapping.notes)
-                      const notes =
-                        [notesBase !== '—' ? notesBase : '', extras].filter(Boolean).join(' · ') ||
-                        '—'
-                      return (
-                        <tr key={index}>
-                          <td>{previewCell(row, mapping.phone)}</td>
-                          <td>{previewCell(row, mapping.name)}</td>
-                          <td>{notes}</td>
-                        </tr>
-                      )
-                    })}
+                    {previewRows.map((row, index) => (
+                      <tr key={index}>
+                        <td>{previewCell(row, mapping.phone)}</td>
+                        <td>{previewCell(row, mapping.name)}</td>
+                        <td>
+                          {mapping.visitDate
+                            ? formatVisitDate(previewCell(row, mapping.visitDate)) ||
+                              previewCell(row, mapping.visitDate)
+                            : '—'}
+                        </td>
+                        <td>{previewCell(row, mapping.purpose)}</td>
+                        <td>{previewCell(row, mapping.days)}</td>
+                        <td>{previewCell(row, mapping.people)}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -361,22 +365,27 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
       </section>
 
       <section className="panel">
-        <h2>How column mapping works</h2>
-        <p>ResortDesk suggests columns automatically. You can change them before importing.</p>
+        <h2>Suggested sheet columns</h2>
+        <p>Headers can use any of these names — ResortDesk will auto-suggest the mapping.</p>
         <ul className="hint-list">
           <li>
-            <strong>Phone</strong> — required. Pick Mobile, Contact, WhatsApp, etc.
+            <strong>Phone</strong> — required
           </li>
           <li>
-            <strong>Name</strong> — optional guest / customer name
+            <strong>Date / Check-in / Visit date</strong>
           </li>
           <li>
-            <strong>Notes</strong> — optional remarks column
+            <strong>Purpose of visit</strong>
           </li>
           <li>
-            <strong>Extra columns</strong> — e.g. Email, Check-in, Guests — appended into Notes
+            <strong>Days / Nights</strong>
           </li>
-          <li>Duplicate phones are skipped · leads go to the signed-in staff member</li>
+          <li>
+            <strong>People / Guests / Pax</strong>
+          </li>
+          <li>
+            <strong>Name</strong> and <strong>Notes</strong> — optional
+          </li>
         </ul>
       </section>
     </div>

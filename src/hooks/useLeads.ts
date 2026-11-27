@@ -6,8 +6,8 @@ import { normalizePhone } from '../utils/phone'
 import { isDueToday, isOverdue } from '../utils/dates'
 import type { ParsedExcelLead } from '../utils/excel'
 
-const STORAGE_KEY = 'resortdesk.leads.v2'
-const LEGACY_KEY = 'resortdesk.leads.v1'
+const STORAGE_KEY = 'resortdesk.leads.v3'
+const LEGACY_KEYS = ['resortdesk.leads.v2', 'resortdesk.leads.v1']
 const DEFAULT_STAFF = STAFF[0].id
 
 function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
@@ -16,6 +16,10 @@ function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
     phone: normalizePhone(raw.phone),
     name: raw.name ?? '',
     notes: raw.notes ?? '',
+    visitDate: raw.visitDate ?? '',
+    purpose: raw.purpose ?? '',
+    days: typeof raw.days === 'number' ? raw.days : null,
+    people: typeof raw.people === 'number' ? raw.people : null,
     source: raw.source ?? 'call',
     status: raw.status ?? 'new',
     assigneeId: raw.assigneeId ?? DEFAULT_STAFF,
@@ -28,7 +32,13 @@ function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
 
 function loadLeads(): Lead[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY)
+    let raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) {
+      for (const key of LEGACY_KEYS) {
+        raw = localStorage.getItem(key)
+        if (raw) break
+      }
+    }
     if (!raw) return SEED_LEADS
     const parsed = JSON.parse(raw) as Partial<Lead>[]
     if (!Array.isArray(parsed) || parsed.length === 0) return SEED_LEADS
@@ -138,6 +148,10 @@ export function useLeads(currentStaffId: string) {
       phone: string
       name?: string
       notes?: string
+      visitDate?: string
+      purpose?: string
+      days?: number | null
+      people?: number | null
       source: LeadSource
       assigneeId?: string
     }) => {
@@ -151,6 +165,10 @@ export function useLeads(currentStaffId: string) {
         phone,
         name: input.name?.trim() ?? '',
         notes: input.notes?.trim() ?? '',
+        visitDate: input.visitDate?.trim() ?? '',
+        purpose: input.purpose?.trim() ?? '',
+        days: input.days ?? null,
+        people: input.people ?? null,
         source: input.source,
         status: 'new',
         assigneeId: input.assigneeId ?? currentStaffId,
@@ -173,6 +191,10 @@ export function useLeads(currentStaffId: string) {
         phone: normalizePhone(r.phone),
         name: r.name,
         notes: r.notes,
+        visitDate: r.visitDate,
+        purpose: r.purpose,
+        days: r.days,
+        people: r.people,
         source: 'excel' as const,
         status: 'new' as const,
         assigneeId: currentStaffId,

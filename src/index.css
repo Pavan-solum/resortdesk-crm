@@ -1459,6 +1459,36 @@ img {
   .mapping-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .mapping-grid-wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .mapping-grid-wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.visit-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 560px) {
+  .visit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.lead-visit {
+  margin: 0.1rem 0 0;
+  color: var(--teal-deep);
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.35;
 }
 
 .column-chips {

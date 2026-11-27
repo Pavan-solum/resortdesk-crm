@@ -12,6 +12,13 @@ export interface Lead {
   phone: string
   name: string
   notes: string
+  /** Preferred visit / check-in date as yyyy-MM-dd when possible */
+  visitDate: string
+  purpose: string
+  /** Number of stay days */
+  days: number | null
+  /** Number of people / guests */
+  people: number | null
   source: LeadSource
   status: LeadStatus
   assigneeId: string

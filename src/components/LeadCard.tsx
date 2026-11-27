@@ -5,6 +5,7 @@ import type { Lead } from '../types'
 import { SOURCE_LABELS, STATUS_LABELS } from '../types'
 import { followUpLabel, isOverdue } from '../utils/dates'
 import { formatPhone, telLink, whatsappLink } from '../utils/phone'
+import { visitSummary } from '../utils/visit'
 
 interface LeadCardProps {
   lead: Lead
@@ -55,6 +56,9 @@ export function LeadCard({ lead, onOpen, style, showAssignee = true }: LeadCardP
             </span>
           )}
         </div>
+        {visitSummary(lead) ? (
+          <p className="lead-visit">{visitSummary(lead)}</p>
+        ) : null}
         {lead.notes ? <p className="lead-notes">{lead.notes}</p> : null}
       </div>
       <div className="lead-actions-preview">

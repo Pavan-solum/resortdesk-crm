@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Phone, X } from 'lucide-react'
 import type { LeadSource } from '../types'
+import { PURPOSE_OPTIONS } from '../utils/visit'
 
 interface AddEnquiryModalProps {
   onClose: () => void
@@ -8,6 +9,10 @@ interface AddEnquiryModalProps {
     phone: string
     name?: string
     notes?: string
+    visitDate?: string
+    purpose?: string
+    days?: number | null
+    people?: number | null
     source: LeadSource
   }) => void
 }
@@ -16,6 +21,10 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
   const [phone, setPhone] = useState('')
   const [name, setName] = useState('')
   const [notes, setNotes] = useState('')
+  const [visitDate, setVisitDate] = useState('')
+  const [purpose, setPurpose] = useState('')
+  const [days, setDays] = useState('')
+  const [people, setPeople] = useState('')
   const [source, setSource] = useState<LeadSource>('call')
   const [error, setError] = useState('')
 
@@ -23,7 +32,16 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
     e.preventDefault()
     setError('')
     try {
-      onSave({ phone, name, notes, source })
+      onSave({
+        phone,
+        name,
+        notes,
+        visitDate,
+        purpose,
+        days: days ? Number(days) : null,
+        people: people ? Number(people) : null,
+        source,
+      })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save enquiry')
     }
@@ -42,7 +60,7 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
         <div className="sheet-head">
           <div>
             <h2 id="add-enquiry-title">Add enquiry</h2>
-            <p>Phone is enough — details can come later.</p>
+            <p>Phone is enough — visit details can come later.</p>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">
             <X size={18} />
@@ -98,11 +116,62 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
             />
           </div>
 
+          <div className="visit-grid">
+            <div className="field">
+              <label htmlFor="enquiry-date">Visit date</label>
+              <input
+                id="enquiry-date"
+                type="date"
+                value={visitDate}
+                onChange={(e) => setVisitDate(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="enquiry-purpose">Purpose of visit</label>
+              <select
+                id="enquiry-purpose"
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+              >
+                <option value="">Select purpose…</option>
+                {PURPOSE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="enquiry-days">Number of days</label>
+              <input
+                id="enquiry-days"
+                type="number"
+                min={1}
+                inputMode="numeric"
+                placeholder="e.g. 3"
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="enquiry-people">Number of people</label>
+              <input
+                id="enquiry-people"
+                type="number"
+                min={1}
+                inputMode="numeric"
+                placeholder="e.g. 4"
+                value={people}
+                onChange={(e) => setPeople(e.target.value)}
+              />
+            </div>
+          </div>
+
           <div className="field">
             <label htmlFor="enquiry-notes">Notes (optional)</label>
             <textarea
               id="enquiry-notes"
-              placeholder="Dates, room type, group size…"
+              placeholder="Room type, meal plan, special requests…"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />

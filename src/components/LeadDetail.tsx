@@ -12,6 +12,7 @@ import {
   toDatetimeLocalValue,
 } from '../utils/dates'
 import { formatPhone, telLink, whatsappLink } from '../utils/phone'
+import { PURPOSE_OPTIONS } from '../utils/visit'
 
 interface LeadDetailProps {
   lead: Lead
@@ -36,16 +37,31 @@ export function LeadDetail({
   const [followUp, setFollowUp] = useState(toDatetimeLocalValue(lead.followUpAt))
   const [name, setName] = useState(lead.name)
   const [notes, setNotes] = useState(lead.notes)
+  const [visitDate, setVisitDate] = useState(lead.visitDate)
+  const [purpose, setPurpose] = useState(lead.purpose)
+  const [days, setDays] = useState(lead.days?.toString() ?? '')
+  const [people, setPeople] = useState(lead.people?.toString() ?? '')
   const [waTemplate, setWaTemplate] = useState<string>(WHATSAPP_TEMPLATES[0].id)
 
   useEffect(() => {
     setFollowUp(toDatetimeLocalValue(lead.followUpAt))
     setName(lead.name)
     setNotes(lead.notes)
-  }, [lead.id, lead.followUpAt, lead.name, lead.notes])
+    setVisitDate(lead.visitDate)
+    setPurpose(lead.purpose)
+    setDays(lead.days?.toString() ?? '')
+    setPeople(lead.people?.toString() ?? '')
+  }, [lead.id, lead.followUpAt, lead.name, lead.notes, lead.visitDate, lead.purpose, lead.days, lead.people])
 
   function saveDetails() {
-    onUpdate(lead.id, { name: name.trim(), notes: notes.trim() })
+    onUpdate(lead.id, {
+      name: name.trim(),
+      notes: notes.trim(),
+      visitDate: visitDate.trim(),
+      purpose: purpose.trim(),
+      days: days ? Number(days) : null,
+      people: people ? Number(people) : null,
+    })
   }
 
   function saveNote(e: React.FormEvent) {
@@ -164,6 +180,72 @@ export function LeadDetail({
               placeholder="Add name"
             />
           </div>
+
+          <div className="visit-grid">
+            <div className="field">
+              <label htmlFor="detail-date">Visit date</label>
+              <input
+                id="detail-date"
+                type="date"
+                value={visitDate}
+                onChange={(e) => setVisitDate(e.target.value)}
+                onBlur={saveDetails}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="detail-purpose">Purpose of visit</label>
+              <select
+                id="detail-purpose"
+                value={purpose}
+                onChange={(e) => {
+                  setPurpose(e.target.value)
+                  onUpdate(lead.id, {
+                    name: name.trim(),
+                    notes: notes.trim(),
+                    visitDate: visitDate.trim(),
+                    purpose: e.target.value.trim(),
+                    days: days ? Number(days) : null,
+                    people: people ? Number(people) : null,
+                  })
+                }}
+              >
+                <option value="">Select purpose…</option>
+                {PURPOSE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+                {purpose && !PURPOSE_OPTIONS.includes(purpose as (typeof PURPOSE_OPTIONS)[number]) ? (
+                  <option value={purpose}>{purpose}</option>
+                ) : null}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="detail-days">Number of days</label>
+              <input
+                id="detail-days"
+                type="number"
+                min={1}
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+                onBlur={saveDetails}
+                placeholder="e.g. 3"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="detail-people">Number of people</label>
+              <input
+                id="detail-people"
+                type="number"
+                min={1}
+                value={people}
+                onChange={(e) => setPeople(e.target.value)}
+                onBlur={saveDetails}
+                placeholder="e.g. 4"
+              />
+            </div>
+          </div>
+
           <div className="field">
             <label htmlFor="detail-notes">Enquiry notes</label>
             <textarea
@@ -171,7 +253,7 @@ export function LeadDetail({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               onBlur={saveDetails}
-              placeholder="Stay dates, preferences…"
+              placeholder="Room type, meal plan, special requests…"
             />
           </div>
         </div>
