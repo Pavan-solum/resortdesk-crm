@@ -28,7 +28,21 @@ export interface Lead {
   history: LeadNote[]
 }
 
-export type ViewId = 'today' | 'leads' | 'pipeline' | 'import' | 'insights'
+export type ViewId =
+  | 'today'
+  | 'leads'
+  | 'pipeline'
+  | 'import'
+  | 'insights'
+  | 'users'
+  | 'roles'
+
+export interface TeamMember {
+  id: string
+  name: string
+  initials: string
+  role: string
+}
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {
   new: 'New',
