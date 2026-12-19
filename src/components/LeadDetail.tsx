@@ -66,6 +66,7 @@ export function LeadDetail({
   }, [lead.id, lead.followUpAt, lead.name, lead.notes, lead.visitDate, lead.purpose, lead.days, lead.people])
 
   function saveDetails() {
+    if (!canEdit) return
     onUpdate(lead.id, {
       name: name.trim(),
       notes: notes.trim(),
@@ -203,6 +204,7 @@ export function LeadDetail({
               onChange={(e) => setName(e.target.value)}
               onBlur={saveDetails}
               placeholder="Add name"
+              disabled={!canEdit}
             />
           </div>
 
@@ -215,6 +217,7 @@ export function LeadDetail({
                 value={visitDate}
                 onChange={(e) => setVisitDate(e.target.value)}
                 onBlur={saveDetails}
+                disabled={!canEdit}
               />
             </div>
             <div className="field">
@@ -222,6 +225,7 @@ export function LeadDetail({
               <select
                 id="detail-purpose"
                 value={purpose}
+                disabled={!canEdit}
                 onChange={(e) => {
                   setPurpose(e.target.value)
                   onUpdate(lead.id, {
@@ -255,6 +259,7 @@ export function LeadDetail({
                 onChange={(e) => setDays(e.target.value)}
                 onBlur={saveDetails}
                 placeholder="e.g. 3"
+                disabled={!canEdit}
               />
             </div>
             <div className="field">
@@ -267,6 +272,7 @@ export function LeadDetail({
                 onChange={(e) => setPeople(e.target.value)}
                 onBlur={saveDetails}
                 placeholder="e.g. 4"
+                disabled={!canEdit}
               />
             </div>
           </div>
@@ -279,6 +285,7 @@ export function LeadDetail({
               onChange={(e) => setNotes(e.target.value)}
               onBlur={saveDetails}
               placeholder="Room type, meal plan, special requests…"
+              disabled={!canEdit}
             />
           </div>
         </div>
@@ -291,12 +298,14 @@ export function LeadDetail({
               type="datetime-local"
               value={followUp}
               onChange={(e) => setFollowUp(e.target.value)}
+              disabled={!canEdit}
             />
           </div>
           <div className="snooze-row">
             <button
               type="button"
               className="pill"
+              disabled={!canEdit}
               onClick={() => applySnooze(snoozeInHours(2))}
             >
               +2 hours
@@ -304,6 +313,7 @@ export function LeadDetail({
             <button
               type="button"
               className="pill"
+              disabled={!canEdit}
               onClick={() => applySnooze(snoozeTomorrowMorning(10))}
             >
               Tomorrow 10 AM
@@ -311,6 +321,7 @@ export function LeadDetail({
             <button
               type="button"
               className="pill"
+              disabled={!canEdit}
               onClick={() => applySnooze(snoozeInDays(2))}
             >
               In 2 days
@@ -320,6 +331,7 @@ export function LeadDetail({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
+              disabled={!canEdit}
               onClick={() => {
                 setFollowUp('')
                 onSchedule(lead.id, null)
@@ -327,7 +339,7 @@ export function LeadDetail({
             >
               Clear
             </button>
-            <button type="submit" className="btn btn-primary btn-sm">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={!canEdit}>
               Save follow-up
             </button>
           </div>
@@ -341,10 +353,15 @@ export function LeadDetail({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="What did the guest say?"
+              disabled={!canEdit}
             />
           </div>
           <div className="form-actions">
-            <button type="submit" className="btn btn-secondary btn-sm" disabled={!note.trim()}>
+            <button
+              type="submit"
+              className="btn btn-secondary btn-sm"
+              disabled={!canEdit || !note.trim()}
+            >
               Add note
             </button>
           </div>

@@ -169,7 +169,10 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
                   autoComplete="name"
                   placeholder="Priya Nair"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value)
+                    if (error) setError('')
+                  }}
                   required
                 />
               </div>
@@ -185,7 +188,10 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
                   autoComplete="email"
                   placeholder="you@resortdesk.in"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    if (error) setError('')
+                  }}
                   required
                 />
               </div>
@@ -201,7 +207,10 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
                   autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                   placeholder={mode === 'signin' ? 'Enter password' : 'At least 8 characters'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value)
+                    if (error) setError('')
+                  }}
                   required
                 />
                 <button
@@ -237,13 +246,16 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
                     autoComplete="new-password"
                     placeholder="Re-enter password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value)
+                      if (error) setError('')
+                    }}
                     required
                   />
                 </div>
               </>
             ) : (
-              <label className="mine-toggle inline auth-remember">
+              <label className="mine-toggle auth-remember">
                 <input
                   type="checkbox"
                   checked={remember}
