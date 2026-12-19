@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { format, parseISO } from 'date-fns'
-import { MessageCircle, Phone, X } from 'lucide-react'
-import { STAFF } from '../data/staff'
+import { MessageCircle, Phone, Trash2, X } from 'lucide-react'
+import type { SafeUser } from '../auth/types'
+import { ROLE_LABELS } from '../auth/permissions'
 import type { Lead, LeadStatus } from '../types'
 import { PIPELINE_ORDER, SOURCE_LABELS, STATUS_LABELS, WHATSAPP_TEMPLATES } from '../types'
 import {
@@ -16,23 +17,34 @@ import { PURPOSE_OPTIONS } from '../utils/visit'
 
 interface LeadDetailProps {
   lead: Lead
+  users: SafeUser[]
+  canEdit: boolean
+  canAssign: boolean
+  canDelete: boolean
   onClose: () => void
   onUpdate: (id: string, patch: Partial<Lead>) => void
   onStatus: (id: string, status: LeadStatus) => void
   onNote: (id: string, text: string) => void
   onSchedule: (id: string, followUpAt: string | null) => void
   onAssign: (id: string, assigneeId: string) => void
+  onDelete: (id: string) => void
 }
 
 export function LeadDetail({
   lead,
+  users,
+  canEdit,
+  canAssign,
+  canDelete,
   onClose,
   onUpdate,
   onStatus,
   onNote,
   onSchedule,
   onAssign,
+  onDelete,
 }: LeadDetailProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [note, setNote] = useState('')
   const [followUp, setFollowUp] = useState(toDatetimeLocalValue(lead.followUpAt))
   const [name, setName] = useState(lead.name)
@@ -145,6 +157,7 @@ export function LeadDetail({
               <button
                 key={status}
                 type="button"
+                disabled={!canEdit}
                 className={`pill${lead.status === status ? ' active' : ''}`}
                 onClick={() => onStatus(lead.id, status)}
               >
@@ -156,17 +169,29 @@ export function LeadDetail({
 
         <div className="field" style={{ marginBottom: '1rem' }}>
           <label htmlFor="detail-assignee">Assigned sales staff</label>
-          <select
-            id="detail-assignee"
-            value={lead.assigneeId}
-            onChange={(e) => onAssign(lead.id, e.target.value)}
-          >
-            {STAFF.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name} · {member.role}
-              </option>
-            ))}
-          </select>
+          {canAssign ? (
+            <select
+              id="detail-assignee"
+              value={lead.assigneeId}
+              onChange={(e) => onAssign(lead.id, e.target.value)}
+            >
+              {users
+                .filter((member) => member.active || member.id === lead.assigneeId)
+                .map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} · {ROLE_LABELS[member.role]}
+                    {member.active ? '' : ' (Inactive)'}
+                  </option>
+                ))}
+            </select>
+          ) : (
+            <input
+              id="detail-assignee"
+              value={users.find((u) => u.id === lead.assigneeId)?.name ?? 'Unassigned'}
+              readOnly
+              disabled
+            />
+          )}
         </div>
 
         <div className="form-grid" style={{ marginBottom: '1rem' }}>
@@ -341,6 +366,38 @@ export function LeadDetail({
                 </div>
               ))}
             </div>
+          </div>
+        ) : null}
+
+        {canDelete ? (
+          <div className="detail-danger-zone">
+            {confirmDelete ? (
+              <div className="inline-confirm">
+                <span>Delete this lead permanently?</span>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => onDelete(lead.id)}
+                >
+                  Confirm delete
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm danger-link"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 size={14} /> Delete lead
+              </button>
+            )}
           </div>
         ) : null}
       </div>

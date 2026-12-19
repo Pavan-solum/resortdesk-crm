@@ -93,7 +93,7 @@ export function InsightsView({
 
       <section className="panel insight-wide">
         <h2>Sales staff</h2>
-        <p>Workload and bookings by team member — switch staff from the sidebar.</p>
+        <p>Workload and bookings by team member — managed from the Team page.</p>
         <div className="staff-table">
           {staffStats.map((member) => (
             <div key={member.id} className="staff-row">

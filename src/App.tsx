@@ -5,19 +5,28 @@ import {
   ChevronDown,
   FileSpreadsheet,
   Kanban,
+  KeyRound,
+  LogOut,
   Plus,
   RotateCcw,
   Search,
+  ShieldAlert,
+  UserCog,
   Users,
 } from 'lucide-react'
+import { useAuth } from './auth/AuthContext'
+import { canAccessView, canEditLead, ROLE_LABELS } from './auth/permissions'
+import type { SafeUser } from './auth/types'
 import { AddEnquiryModal } from './components/AddEnquiryModal'
+import { AuthScreen } from './components/AuthScreen'
+import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { ImportView } from './components/ImportView'
 import { InsightsView } from './components/InsightsView'
 import { LeadCard } from './components/LeadCard'
 import { LeadDetail } from './components/LeadDetail'
 import { PipelineView } from './components/PipelineView'
+import { TeamView } from './components/TeamView'
 import { Toast } from './components/Toast'
-import { STAFF, STAFF_STORAGE_KEY } from './data/staff'
 import { useLeads } from './hooks/useLeads'
 import type { LeadSource, LeadStatus, ViewId } from './types'
 import { SOURCE_LABELS, STATUS_LABELS } from './types'
@@ -30,6 +39,7 @@ const NAV: { id: ViewId; label: string; icon: typeof Users }[] = [
   { id: 'pipeline', label: 'Pipeline', icon: Kanban },
   { id: 'import', label: 'Import', icon: FileSpreadsheet },
   { id: 'insights', label: 'Insights', icon: ChartColumn },
+  { id: 'team', label: 'Team', icon: UserCog },
 ]
 
 const TITLES: Record<ViewId, { title: string; subtitle: string }> = {
@@ -53,6 +63,10 @@ const TITLES: Record<ViewId, { title: string; subtitle: string }> = {
     title: 'Sales insights',
     subtitle: 'Conversion, sources, and staff workload at a glance.',
   },
+  team: {
+    title: 'Team & access',
+    subtitle: 'Manage user accounts, roles, and permissions.',
+  },
 }
 
 function BrandMark() {
@@ -71,46 +85,60 @@ function BrandMark() {
   )
 }
 
-function loadStaffId(): string {
-  try {
-    const saved = localStorage.getItem(STAFF_STORAGE_KEY)
-    if (saved && STAFF.some((s) => s.id === saved)) return saved
-  } catch {
-    /* ignore */
-  }
-  return STAFF[0].id
+function AccessDenied({ message }: { message: string }) {
+  return (
+    <div className="empty-state access-denied">
+      <ShieldAlert size={28} aria-hidden />
+      <h3>Access restricted</h3>
+      <p>{message}</p>
+    </div>
+  )
 }
 
-export default function App() {
-  const [staffId, setStaffId] = useState(loadStaffId)
-  const api = useLeads(staffId)
+function Workspace({
+  currentUser,
+  onToast,
+}: {
+  currentUser: SafeUser
+  onToast: (message: string) => void
+}) {
+  const { users, can, signOut } = useAuth()
+  const api = useLeads(currentUser, users)
   const [view, setView] = useState<ViewId>('today')
+  const effectiveView: ViewId = canAccessView(currentUser, view) ? view : 'today'
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
   const [sourceFilter, setSourceFilter] = useState<LeadSource | 'all'>('all')
   const [mineOnly, setMineOnly] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showAdd, setShowAdd] = useState(false)
-  const [toast, setToast] = useState('')
-  const [staffOpen, setStaffOpen] = useState(false)
+  const [showChangePw, setShowChangePw] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
-  const currentStaff = STAFF.find((s) => s.id === staffId) ?? STAFF[0]
+  const canViewAllLeads = can('leads:view_all')
+  const canCreateLead = can('leads:create')
+  const canAssignLead = can('leads:assign')
+  const canDeleteLead = can('leads:delete')
+  const canResetDemo = can('system:reset_demo')
+
+  const allowedNav = useMemo(
+    () => NAV.filter((item) => canAccessView(currentUser, item.id)),
+    [currentUser],
+  )
+
+  const effectiveMineOnly = canViewAllLeads ? mineOnly : true
   const selected = selectedId ? api.getLead(selectedId) : undefined
 
   useEffect(() => {
-    localStorage.setItem(STAFF_STORAGE_KEY, staffId)
-  }, [staffId])
-
-  useEffect(() => {
-    if (!staffOpen) return
+    if (!menuOpen) return
     function onPointerDown(e: PointerEvent) {
       const target = e.target as HTMLElement | null
       if (!target?.closest('.staff-switcher, .topbar-staff-wrap')) {
-        setStaffOpen(false)
+        setMenuOpen(false)
       }
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setStaffOpen(false)
+      if (e.key === 'Escape') setMenuOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKey)
@@ -118,21 +146,21 @@ export default function App() {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [staffOpen])
+  }, [menuOpen])
 
   const scopedToday = useMemo(() => {
     const filterMine = (lead: (typeof api.leads)[number]) =>
-      !mineOnly || lead.assigneeId === staffId
+      !effectiveMineOnly || lead.assigneeId === currentUser.id
     return {
       overdue: api.overdue.filter(filterMine),
       dueToday: api.dueToday.filter(filterMine),
     }
-  }, [api.overdue, api.dueToday, mineOnly, staffId])
+  }, [api.overdue, api.dueToday, effectiveMineOnly, currentUser.id])
 
   const filteredLeads = useMemo(() => {
     const q = query.trim().toLowerCase()
     return api.leads.filter((lead) => {
-      if (mineOnly && lead.assigneeId !== staffId) return false
+      if (effectiveMineOnly && lead.assigneeId !== currentUser.id) return false
       if (statusFilter !== 'all' && lead.status !== statusFilter) return false
       if (sourceFilter !== 'all' && lead.source !== sourceFilter) return false
       if (!q) return true
@@ -144,35 +172,75 @@ export default function App() {
         lead.phone.includes(q)
       )
     })
-  }, [api.leads, query, statusFilter, sourceFilter, mineOnly, staffId])
+  }, [api.leads, query, statusFilter, sourceFilter, effectiveMineOnly, currentUser.id])
 
   const pipelineLeads = useMemo(
-    () => (mineOnly ? api.leads.filter((l) => l.assigneeId === staffId) : api.leads),
-    [api.leads, mineOnly, staffId],
+    () =>
+      effectiveMineOnly
+        ? api.leads.filter((l) => l.assigneeId === currentUser.id)
+        : api.leads,
+    [api.leads, effectiveMineOnly, currentUser.id],
   )
+
+  const myDueCount = api.leads.filter(
+    (l) =>
+      l.assigneeId === currentUser.id &&
+      l.status !== 'booked' &&
+      l.status !== 'lost' &&
+      (isDueToday(l.followUpAt) || isOverdue(l.followUpAt)),
+  ).length
 
   function openLead(id: string) {
     setSelectedId(id)
   }
 
-  function notify(message: string) {
-    setToast(message)
+  function runSafe(fn: () => void, successMessage?: string) {
+    try {
+      fn()
+      if (successMessage) onToast(successMessage)
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Action could not be completed.')
+    }
   }
 
-  function switchStaff(id: string) {
-    setStaffId(id)
-    setStaffOpen(false)
-    const member = STAFF.find((s) => s.id === id)
-    notify(`Signed in as ${member?.name ?? 'staff'}`)
+  function handleSignOut() {
+    setMenuOpen(false)
+    signOut()
+    onToast('Signed out')
   }
 
-  const myDueCount = api.leads.filter(
-    (l) =>
-      l.assigneeId === staffId &&
-      l.status !== 'booked' &&
-      l.status !== 'lost' &&
-      (isDueToday(l.followUpAt) || isOverdue(l.followUpAt)),
-  ).length
+  const userMenuContent = (
+    <div className="staff-menu" role="menu">
+      <div className="account-menu-header">
+        <strong>{currentUser.name}</strong>
+        <span>{currentUser.email}</span>
+        <span className={`chip role-chip role-${currentUser.role}`}>
+          {ROLE_LABELS[currentUser.role]}
+        </span>
+      </div>
+      <button
+        type="button"
+        role="menuitem"
+        className="staff-menu-item"
+        onClick={() => {
+          setMenuOpen(false)
+          setShowChangePw(true)
+        }}
+      >
+        <KeyRound size={15} />
+        <span>Change password</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="staff-menu-item menu-danger"
+        onClick={handleSignOut}
+      >
+        <LogOut size={15} />
+        <span>Sign out</span>
+      </button>
+    </div>
+  )
 
   return (
     <div className="app-shell">
@@ -187,17 +255,17 @@ export default function App() {
 
         <nav aria-label="Primary">
           <ul className="nav-list">
-            {NAV.map(({ id, label, icon: Icon }) => (
+            {allowedNav.map(({ id, label, icon: Icon }) => (
               <li key={id}>
                 <button
                   type="button"
-                  className={`nav-btn${view === id ? ' active' : ''}`}
+                  className={`nav-btn${effectiveView === id ? ' active' : ''}`}
                   onClick={() => setView(id)}
                 >
                   <Icon size={18} />
                   {label}
-                  {id === 'today' && (mineOnly ? myDueCount : api.stats.due) > 0 ? (
-                    <span className="badge">{mineOnly ? myDueCount : api.stats.due}</span>
+                  {id === 'today' && (effectiveMineOnly ? myDueCount : api.stats.due) > 0 ? (
+                    <span className="badge">{effectiveMineOnly ? myDueCount : api.stats.due}</span>
                   ) : null}
                 </button>
               </li>
@@ -206,68 +274,55 @@ export default function App() {
         </nav>
 
         <div className="sidebar-foot">
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%' }}
-            onClick={() => setShowAdd(true)}
-          >
-            <Plus size={18} /> Add enquiry
-          </button>
+          {canCreateLead ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              onClick={() => setShowAdd(true)}
+            >
+              <Plus size={18} /> Add enquiry
+            </button>
+          ) : null}
 
           <div className="staff-switcher">
             <button
               type="button"
               className="staff-chip staff-chip-btn"
-              onClick={() => setStaffOpen((o) => !o)}
-              aria-expanded={staffOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
             >
-              <div className="avatar">{currentStaff.initials}</div>
+              <div className="avatar">{currentUser.initials}</div>
               <div className="staff-meta">
-                <strong>{currentStaff.name}</strong>
-                <span>{currentStaff.role}</span>
+                <strong>{currentUser.name}</strong>
+                <span>{ROLE_LABELS[currentUser.role]} · {currentUser.title}</span>
               </div>
               <ChevronDown size={16} className="staff-chevron" />
             </button>
-            {staffOpen ? (
-              <div className="staff-menu" role="listbox">
-                {STAFF.map((member) => (
-                  <button
-                    key={member.id}
-                    type="button"
-                    className={`staff-menu-item${member.id === staffId ? ' active' : ''}`}
-                    onClick={() => switchStaff(member.id)}
-                  >
-                    <div className="avatar">{member.initials}</div>
-                    <div className="staff-meta">
-                      <strong>{member.name}</strong>
-                      <span>{member.role}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            {menuOpen ? userMenuContent : null}
           </div>
 
-          <label className="mine-toggle">
-            <input
-              type="checkbox"
-              checked={mineOnly}
-              onChange={(e) => setMineOnly(e.target.checked)}
-            />
-            <span>Show my leads only</span>
-          </label>
+          {canViewAllLeads ? (
+            <label className="mine-toggle">
+              <input
+                type="checkbox"
+                checked={mineOnly}
+                onChange={(e) => setMineOnly(e.target.checked)}
+              />
+              <span>Show my leads only</span>
+            </label>
+          ) : null}
 
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              api.resetDemo()
-              notify('Demo data restored')
-            }}
-          >
-            <RotateCcw size={14} /> Reset demo data
-          </button>
+          {canResetDemo ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => runSafe(() => api.resetDemo(), 'Demo data restored')}
+            >
+              <RotateCcw size={14} /> Reset demo data
+            </button>
+          ) : null}
         </div>
       </aside>
 
@@ -283,63 +338,48 @@ export default function App() {
                 <button
                   type="button"
                   className="btn btn-secondary topbar-staff"
-                  aria-label={`Signed in as ${currentStaff.name}. Choose sales staff`}
-                  aria-expanded={staffOpen}
-                  aria-haspopup="listbox"
-                  onClick={() => setStaffOpen((o) => !o)}
+                  aria-label={`Signed in as ${currentUser.name}. Account menu`}
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMenuOpen((o) => !o)}
                 >
-                  <span className="avatar avatar-sm">{currentStaff.initials}</span>
-                  <span className="topbar-staff-name">{currentStaff.name.split(' ')[0]}</span>
+                  <span className="avatar avatar-sm">{currentUser.initials}</span>
+                  <span className="topbar-staff-name">{currentUser.name.split(' ')[0]}</span>
                   <ChevronDown size={14} className="topbar-staff-chevron" aria-hidden />
                 </button>
-                {staffOpen ? (
-                  <div className="staff-menu topbar-staff-menu" role="listbox">
-                    <p className="staff-menu-title">Switch sales staff</p>
-                    {STAFF.map((member) => (
-                      <button
-                        key={member.id}
-                        type="button"
-                        role="option"
-                        aria-selected={member.id === staffId}
-                        className={`staff-menu-item${member.id === staffId ? ' active' : ''}`}
-                        onClick={() => switchStaff(member.id)}
-                      >
-                        <div className="avatar">{member.initials}</div>
-                        <div className="staff-meta">
-                          <strong>{member.name}</strong>
-                          <span>{member.role}</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+                {menuOpen ? <div className="topbar-staff-menu-wrap">{userMenuContent}</div> : null}
               </div>
-              <button
-                type="button"
-                className="btn btn-primary topbar-cta"
-                onClick={() => setShowAdd(true)}
-              >
-                <Plus size={18} />
-                <span className="topbar-cta-label">Add enquiry</span>
-              </button>
+              {canCreateLead ? (
+                <button
+                  type="button"
+                  className="btn btn-primary topbar-cta"
+                  onClick={() => setShowAdd(true)}
+                >
+                  <Plus size={18} />
+                  <span className="topbar-cta-label">Add enquiry</span>
+                </button>
+              ) : null}
             </div>
           </div>
           <div className="topbar-copy">
-            <h1>{TITLES[view].title}</h1>
-            <p>{TITLES[view].subtitle}</p>
+            <h1>{TITLES[effectiveView].title}</h1>
+            <p>{TITLES[effectiveView].subtitle}</p>
           </div>
         </header>
 
         <main className="content">
-          {view !== 'import' && view !== 'pipeline' && view !== 'insights' ? (
+          {effectiveView !== 'import' &&
+          effectiveView !== 'pipeline' &&
+          effectiveView !== 'insights' &&
+          effectiveView !== 'team' ? (
             <div className="stats-row">
               <div className="stat-card">
-                <span className="stat-label">Open leads</span>
+                <span className="stat-label">{canViewAllLeads ? 'Open leads' : 'My open leads'}</span>
                 <span className="stat-value">{api.stats.open}</span>
               </div>
               <div className="stat-card accent">
                 <span className="stat-label">Follow-ups due</span>
-                <span className="stat-value">{mineOnly ? myDueCount : api.stats.due}</span>
+                <span className="stat-value">{effectiveMineOnly ? myDueCount : api.stats.due}</span>
               </div>
               <div className="stat-card success">
                 <span className="stat-label">Booked</span>
@@ -348,18 +388,20 @@ export default function App() {
             </div>
           ) : null}
 
-          {view === 'today' ? (
+          {effectiveView === 'today' ? (
             <>
-              <div className="toolbar">
-                <label className="mine-toggle inline">
-                  <input
-                    type="checkbox"
-                    checked={mineOnly}
-                    onChange={(e) => setMineOnly(e.target.checked)}
-                  />
-                  <span>My follow-ups only</span>
-                </label>
-              </div>
+              {canViewAllLeads ? (
+                <div className="toolbar">
+                  <label className="mine-toggle inline">
+                    <input
+                      type="checkbox"
+                      checked={mineOnly}
+                      onChange={(e) => setMineOnly(e.target.checked)}
+                    />
+                    <span>My follow-ups only</span>
+                  </label>
+                </div>
+              ) : null}
               <section className="section">
                 <div className="section-head">
                   <h2>Overdue</h2>
@@ -376,6 +418,7 @@ export default function App() {
                       <LeadCard
                         key={lead.id}
                         lead={lead}
+                        users={users}
                         onOpen={openLead}
                         style={{ animationDelay: `${i * 40}ms` }}
                       />
@@ -392,7 +435,7 @@ export default function App() {
                 {scopedToday.dueToday.length === 0 ? (
                   <div className="empty-state">
                     <h3>No follow-ups today</h3>
-                    <p>Add an enquiry or import a list to fill the board.</p>
+                    <p>Add an enquiry or wait for new assignments to fill the board.</p>
                   </div>
                 ) : (
                   <div className="lead-list">
@@ -400,6 +443,7 @@ export default function App() {
                       <LeadCard
                         key={lead.id}
                         lead={lead}
+                        users={users}
                         onOpen={openLead}
                         style={{ animationDelay: `${i * 40}ms` }}
                       />
@@ -410,7 +454,7 @@ export default function App() {
             </>
           ) : null}
 
-          {view === 'leads' ? (
+          {effectiveView === 'leads' ? (
             <section className="section">
               <div className="toolbar">
                 <label className="search">
@@ -422,14 +466,16 @@ export default function App() {
                     onChange={(e) => setQuery(e.target.value)}
                   />
                 </label>
-                <label className="mine-toggle inline">
-                  <input
-                    type="checkbox"
-                    checked={mineOnly}
-                    onChange={(e) => setMineOnly(e.target.checked)}
-                  />
-                  <span>Mine</span>
-                </label>
+                {canViewAllLeads ? (
+                  <label className="mine-toggle inline">
+                    <input
+                      type="checkbox"
+                      checked={mineOnly}
+                      onChange={(e) => setMineOnly(e.target.checked)}
+                    />
+                    <span>Mine</span>
+                  </label>
+                ) : null}
               </div>
               <div className="filter-pills" role="tablist" aria-label="Status filter">
                 <button
@@ -481,6 +527,7 @@ export default function App() {
                     <LeadCard
                       key={lead.id}
                       lead={lead}
+                      users={users}
                       onOpen={openLead}
                       style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}
                     />
@@ -490,50 +537,74 @@ export default function App() {
             </section>
           ) : null}
 
-          {view === 'pipeline' ? (
+          {effectiveView === 'pipeline' ? (
             <section className="section">
-              <div className="toolbar">
-                <label className="mine-toggle inline">
-                  <input
-                    type="checkbox"
-                    checked={mineOnly}
-                    onChange={(e) => setMineOnly(e.target.checked)}
-                  />
-                  <span>My pipeline only</span>
-                </label>
-              </div>
+              {canViewAllLeads ? (
+                <div className="toolbar">
+                  <label className="mine-toggle inline">
+                    <input
+                      type="checkbox"
+                      checked={mineOnly}
+                      onChange={(e) => setMineOnly(e.target.checked)}
+                    />
+                    <span>My pipeline only</span>
+                  </label>
+                </div>
+              ) : null}
               <PipelineView leads={pipelineLeads} onOpen={openLead} />
             </section>
           ) : null}
 
-          {view === 'import' ? (
-            <ImportView
-              existingPhones={api.phoneSet}
-              onImport={api.importLeads}
-              onToast={notify}
-            />
+          {effectiveView === 'import' ? (
+            canAccessView(currentUser, 'import') ? (
+              <ImportView
+                existingPhones={api.phoneSet}
+                onImport={api.importLeads}
+                onToast={onToast}
+              />
+            ) : (
+              <AccessDenied message="Only Managers and Admins can bulk import Excel or CSV lead lists." />
+            )
           ) : null}
 
-          {view === 'insights' ? (
-            <InsightsView
-              leads={api.leads}
-              winRate={api.stats.winRate}
-              booked={api.stats.booked}
-              lost={api.stats.lost}
-              bySource={api.insights.bySource}
-              byStatus={api.insights.byStatus}
-              staffStats={api.insights.staffStats}
-            />
+          {effectiveView === 'insights' ? (
+            canAccessView(currentUser, 'insights') ? (
+              <InsightsView
+                leads={api.leads}
+                winRate={api.stats.winRate}
+                booked={api.stats.booked}
+                lost={api.stats.lost}
+                bySource={api.insights.bySource}
+                byStatus={api.insights.byStatus}
+                staffStats={api.insights.staffStats}
+              />
+            ) : (
+              <AccessDenied message="Only Managers and Admins can view team sales insights." />
+            )
+          ) : null}
+
+          {effectiveView === 'team' ? (
+            canAccessView(currentUser, 'team') ? (
+              <TeamView
+                leads={api.allLeads}
+                onReassignUserLeads={(fromId, toId) =>
+                  runSafe(() => api.reassignUserLeads(fromId, toId))
+                }
+                onToast={onToast}
+              />
+            ) : (
+              <AccessDenied message="Only Managers and Admins can access the team directory." />
+            )
           ) : null}
         </main>
       </div>
 
       <nav className="mobile-nav" aria-label="Mobile">
-        {NAV.map(({ id, label, icon: Icon }) => (
+        {allowedNav.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
-            className={view === id ? 'active' : ''}
+            className={effectiveView === id ? 'active' : ''}
             onClick={() => setView(id)}
           >
             <Icon size={18} />
@@ -542,10 +613,17 @@ export default function App() {
         ))}
       </nav>
 
-      <button type="button" className="fab" onClick={() => setShowAdd(true)} aria-label="Add enquiry">
-        <Plus size={18} />
-        <span className="fab-label">Add enquiry</span>
-      </button>
+      {canCreateLead ? (
+        <button
+          type="button"
+          className="fab"
+          onClick={() => setShowAdd(true)}
+          aria-label="Add enquiry"
+        >
+          <Plus size={18} />
+          <span className="fab-label">Add enquiry</span>
+        </button>
+      ) : null}
 
       {showAdd ? (
         <AddEnquiryModal
@@ -553,8 +631,18 @@ export default function App() {
           onSave={(input) => {
             api.addEnquiry(input)
             setShowAdd(false)
-            notify('Enquiry saved')
+            onToast('Enquiry saved')
             setView('today')
+          }}
+        />
+      ) : null}
+
+      {showChangePw ? (
+        <ChangePasswordModal
+          onClose={() => setShowChangePw(false)}
+          onSuccess={() => {
+            setShowChangePw(false)
+            onToast('Password updated')
           }}
         />
       ) : null}
@@ -562,29 +650,63 @@ export default function App() {
       {selected ? (
         <LeadDetail
           lead={selected}
+          users={users}
+          canEdit={canEditLead(currentUser, selected)}
+          canAssign={canAssignLead}
+          canDelete={canDeleteLead}
           onClose={() => setSelectedId(null)}
-          onUpdate={api.updateLead}
-          onStatus={(id, status) => {
-            api.setStatus(id, status)
-            notify(`Marked as ${STATUS_LABELS[status]}`)
-          }}
-          onNote={(id, text) => {
-            api.addNote(id, text)
-            notify('Note added')
-          }}
-          onSchedule={(id, at) => {
-            api.scheduleFollowUp(id, at)
-            notify(at ? 'Follow-up scheduled' : 'Follow-up cleared')
-          }}
-          onAssign={(id, assigneeId) => {
-            api.assignLead(id, assigneeId)
-            const member = STAFF.find((s) => s.id === assigneeId)
-            notify(`Assigned to ${member?.name ?? 'staff'}`)
-          }}
+          onUpdate={(id, patch) => runSafe(() => api.updateLead(id, patch))}
+          onStatus={(id, status) =>
+            runSafe(() => api.setStatus(id, status), `Marked as ${STATUS_LABELS[status]}`)
+          }
+          onNote={(id, text) => runSafe(() => api.addNote(id, text), 'Note added')}
+          onSchedule={(id, at) =>
+            runSafe(
+              () => api.scheduleFollowUp(id, at),
+              at ? 'Follow-up scheduled' : 'Follow-up cleared',
+            )
+          }
+          onAssign={(id, assigneeId) =>
+            runSafe(() => {
+              api.assignLead(id, assigneeId)
+              const member = users.find((s) => s.id === assigneeId)
+              onToast(`Assigned to ${member?.name ?? 'staff'}`)
+            })
+          }
+          onDelete={(id) =>
+            runSafe(() => {
+              api.deleteLead(id)
+              setSelectedId(null)
+              onToast('Lead deleted')
+            })
+          }
         />
       ) : null}
-
-      {toast ? <Toast message={toast} onDone={() => setToast('')} /> : null}
     </div>
+  )
+}
+
+export default function App() {
+  const { ready, user } = useAuth()
+  const [toast, setToast] = useState('')
+
+  if (!ready) {
+    return (
+      <div className="auth-loading" role="status" aria-live="polite">
+        <BrandMark />
+        <span>Loading ResortDesk…</span>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {user ? (
+        <Workspace key={user.id} currentUser={user} onToast={setToast} />
+      ) : (
+        <AuthScreen onSuccess={setToast} />
+      )}
+      {toast ? <Toast message={toast} onDone={() => setToast('')} /> : null}
+    </>
   )
 }

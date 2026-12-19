@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { canEditLead, canViewLead, hasPermission } from '../auth/permissions'
+import type { SafeUser } from '../auth/types'
 import { SEED_LEADS } from '../data/seed'
-import { STAFF } from '../data/staff'
 import type { Lead, LeadSource, LeadStatus } from '../types'
-import { normalizePhone } from '../utils/phone'
 import { isDueToday, isOverdue } from '../utils/dates'
 import type { ParsedExcelLead } from '../utils/excel'
+import { normalizePhone } from '../utils/phone'
 
 const STORAGE_KEY = 'resortdesk.leads.v3'
 const LEGACY_KEYS = ['resortdesk.leads.v2', 'resortdesk.leads.v1']
-const DEFAULT_STAFF = STAFF[0].id
+const DEFAULT_STAFF = 'staff-sk'
 
 function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
   return {
@@ -54,21 +55,30 @@ function uid(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
 }
 
-export function useLeads(currentStaffId: string) {
-  const [leads, setLeads] = useState<Lead[]>(() => loadLeads())
+export function useLeads(currentUser: SafeUser, users: SafeUser[]) {
+  const [allLeads, setAllLeads] = useState<Lead[]>(() => loadLeads())
+  const allLeadsRef = useRef(allLeads)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(leads))
-  }, [leads])
+    allLeadsRef.current = allLeads
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(allLeads))
+  }, [allLeads])
 
+  // Global phone set prevents duplicate leads across the entire resort.
   const phoneSet = useMemo(
-    () => new Set(leads.map((l) => normalizePhone(l.phone))),
-    [leads],
+    () => new Set(allLeads.map((l) => normalizePhone(l.phone))),
+    [allLeads],
+  )
+
+  // Strictly scope visible leads by the signed-in user's authorization.
+  const leads = useMemo(
+    () => allLeads.filter((l) => canViewLead(currentUser, l)),
+    [allLeads, currentUser],
   )
 
   const myLeads = useMemo(
-    () => leads.filter((l) => l.assigneeId === currentStaffId),
-    [leads, currentStaffId],
+    () => leads.filter((l) => l.assigneeId === currentUser.id),
+    [leads, currentUser.id],
   )
 
   const stats = useMemo(() => {
@@ -105,10 +115,13 @@ export function useLeads(currentStaffId: string) {
       booked: leads.filter((l) => l.status === 'booked').length,
       lost: leads.filter((l) => l.status === 'lost').length,
     }
-    const staffStats = STAFF.map((member) => {
+    const staffStats = users.map((member) => {
       const owned = leads.filter((l) => l.assigneeId === member.id)
       return {
-        ...member,
+        id: member.id,
+        name: member.name,
+        initials: member.initials,
+        role: member.title,
         open: owned.filter((l) => l.status !== 'booked' && l.status !== 'lost').length,
         booked: owned.filter((l) => l.status === 'booked').length,
         due: owned.filter(
@@ -120,7 +133,7 @@ export function useLeads(currentStaffId: string) {
       }
     })
     return { bySource, byStatus, staffStats }
-  }, [leads])
+  }, [leads, users])
 
   const scopeLeads = useCallback(
     (mineOnly: boolean) => (mineOnly ? myLeads : leads),
@@ -155,10 +168,14 @@ export function useLeads(currentStaffId: string) {
       source: LeadSource
       assigneeId?: string
     }) => {
+      if (!hasPermission(currentUser, 'leads:create')) {
+        throw new Error('You do not have permission to add enquiries.')
+      }
       const phone = normalizePhone(input.phone)
       if (!phone) throw new Error('Phone number is required')
       if (phoneSet.has(phone)) throw new Error('A lead with this phone already exists')
 
+      const canAssign = hasPermission(currentUser, 'leads:assign')
       const now = new Date().toISOString()
       const lead: Lead = {
         id: uid('ld'),
@@ -171,20 +188,23 @@ export function useLeads(currentStaffId: string) {
         people: input.people ?? null,
         source: input.source,
         status: 'new',
-        assigneeId: input.assigneeId ?? currentStaffId,
+        assigneeId: canAssign && input.assigneeId ? input.assigneeId : currentUser.id,
         followUpAt: now,
         createdAt: now,
         updatedAt: now,
         history: [],
       }
-      setLeads((prev) => [lead, ...prev])
+      setAllLeads((prev) => [lead, ...prev])
       return lead
     },
-    [phoneSet, currentStaffId],
+    [phoneSet, currentUser],
   )
 
   const importLeads = useCallback(
     (rows: ParsedExcelLead[]) => {
+      if (!hasPermission(currentUser, 'leads:import')) {
+        throw new Error('You do not have permission to bulk import leads.')
+      }
       const now = new Date().toISOString()
       const fresh: Lead[] = rows.map((r) => ({
         id: uid('ld'),
@@ -197,78 +217,142 @@ export function useLeads(currentStaffId: string) {
         people: r.people,
         source: 'excel' as const,
         status: 'new' as const,
-        assigneeId: currentStaffId,
+        assigneeId: currentUser.id,
         followUpAt: now,
         createdAt: now,
         updatedAt: now,
         history: [],
       }))
-      setLeads((prev) => [...fresh, ...prev])
+      setAllLeads((prev) => [...fresh, ...prev])
       return fresh.length
     },
-    [currentStaffId],
+    [currentUser],
   )
 
-  const updateLead = useCallback((id: string, patch: Partial<Lead>) => {
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === id
-          ? { ...l, ...patch, updatedAt: new Date().toISOString() }
-          : l,
-      ),
-    )
-  }, [])
+  const updateLead = useCallback(
+    (id: string, patch: Partial<Lead>) => {
+      const target = allLeadsRef.current.find((l) => l.id === id)
+      if (!target || !canEditLead(currentUser, target)) {
+        throw new Error('You do not have permission to edit this lead.')
+      }
+      const safePatch = hasPermission(currentUser, 'leads:assign')
+        ? patch
+        : { ...patch, assigneeId: target.assigneeId }
+      setAllLeads((prev) =>
+        prev.map((l) =>
+          l.id === id
+            ? { ...l, ...safePatch, updatedAt: new Date().toISOString() }
+            : l,
+        ),
+      )
+    },
+    [currentUser],
+  )
 
-  const setStatus = useCallback((id: string, status: LeadStatus) => {
-    setLeads((prev) =>
-      prev.map((l) => {
-        if (l.id !== id) return l
-        const closed = status === 'booked' || status === 'lost'
-        return {
-          ...l,
-          status,
-          followUpAt: closed ? null : l.followUpAt,
-          updatedAt: new Date().toISOString(),
-        }
-      }),
-    )
-  }, [])
+  const setStatus = useCallback(
+    (id: string, status: LeadStatus) => {
+      const target = allLeadsRef.current.find((l) => l.id === id)
+      if (!target || !canEditLead(currentUser, target)) {
+        throw new Error('You do not have permission to update this lead.')
+      }
+      setAllLeads((prev) =>
+        prev.map((l) => {
+          if (l.id !== id) return l
+          const closed = status === 'booked' || status === 'lost'
+          return {
+            ...l,
+            status,
+            followUpAt: closed ? null : l.followUpAt,
+            updatedAt: new Date().toISOString(),
+          }
+        }),
+      )
+    },
+    [currentUser],
+  )
 
-  const addNote = useCallback((id: string, text: string) => {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    setLeads((prev) =>
-      prev.map((l) => {
-        if (l.id !== id) return l
-        return {
-          ...l,
-          notes: l.notes ? l.notes : trimmed,
-          updatedAt: new Date().toISOString(),
-          history: [
-            {
-              id: uid('n'),
-              text: trimmed,
-              createdAt: new Date().toISOString(),
-            },
-            ...l.history,
-          ],
-        }
-      }),
-    )
-  }, [])
+  const addNote = useCallback(
+    (id: string, text: string) => {
+      const target = allLeadsRef.current.find((l) => l.id === id)
+      if (!target || !canEditLead(currentUser, target)) {
+        throw new Error('You do not have permission to add notes to this lead.')
+      }
+      const trimmed = text.trim()
+      if (!trimmed) return
+      setAllLeads((prev) =>
+        prev.map((l) => {
+          if (l.id !== id) return l
+          return {
+            ...l,
+            notes: l.notes ? l.notes : trimmed,
+            updatedAt: new Date().toISOString(),
+            history: [
+              {
+                id: uid('n'),
+                text: `${trimmed} — ${currentUser.name}`,
+                createdAt: new Date().toISOString(),
+              },
+              ...l.history,
+            ],
+          }
+        }),
+      )
+    },
+    [currentUser],
+  )
 
-  const scheduleFollowUp = useCallback((id: string, followUpAt: string | null) => {
-    updateLead(id, { followUpAt })
-  }, [updateLead])
+  const scheduleFollowUp = useCallback(
+    (id: string, followUpAt: string | null) => {
+      updateLead(id, { followUpAt })
+    },
+    [updateLead],
+  )
 
-  const assignLead = useCallback((id: string, assigneeId: string) => {
-    updateLead(id, { assigneeId })
-  }, [updateLead])
+  const assignLead = useCallback(
+    (id: string, assigneeId: string) => {
+      if (!hasPermission(currentUser, 'leads:assign')) {
+        throw new Error('You do not have permission to reassign leads.')
+      }
+      updateLead(id, { assigneeId })
+    },
+    [currentUser, updateLead],
+  )
+
+  const deleteLead = useCallback(
+    (id: string) => {
+      if (!hasPermission(currentUser, 'leads:delete')) {
+        throw new Error('You do not have permission to delete leads.')
+      }
+      setAllLeads((prev) => prev.filter((l) => l.id !== id))
+    },
+    [currentUser],
+  )
+
+  const reassignUserLeads = useCallback(
+    (fromUserId: string, toUserId: string) => {
+      if (
+        !hasPermission(currentUser, 'users:manage') &&
+        !hasPermission(currentUser, 'leads:assign')
+      ) {
+        throw new Error('You do not have permission to reassign leads.')
+      }
+      const now = new Date().toISOString()
+      setAllLeads((prev) =>
+        prev.map((l) =>
+          l.assigneeId === fromUserId ? { ...l, assigneeId: toUserId, updatedAt: now } : l,
+        ),
+      )
+    },
+    [currentUser],
+  )
 
   const resetDemo = useCallback(() => {
-    setLeads(SEED_LEADS)
+    if (!hasPermission(currentUser, 'system:reset_demo')) {
+      throw new Error('Only administrators can reset demo data.')
+    }
+    setAllLeads(SEED_LEADS)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_LEADS))
-  }, [])
+  }, [currentUser])
 
   const getLead = useCallback(
     (id: string) => leads.find((l) => l.id === id),
@@ -276,6 +360,7 @@ export function useLeads(currentStaffId: string) {
   )
 
   return {
+    allLeads,
     leads,
     myLeads,
     phoneSet,
@@ -291,6 +376,8 @@ export function useLeads(currentStaffId: string) {
     addNote,
     scheduleFollowUp,
     assignLead,
+    deleteLead,
+    reassignUserLeads,
     resetDemo,
     getLead,
   }
