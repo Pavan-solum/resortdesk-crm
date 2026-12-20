@@ -1,5 +1,5 @@
 :root {
-  --ink: #142 intermediate;
+  --ink: #142a29;
   --ink-soft: #3d4f4e;
   --muted: #5a6c6b;
   --line: rgba(20, 42, 41, 0.1);
@@ -1955,6 +1955,17 @@ img {
   }
 }
 
+@keyframes toast-in-mobile {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* ---- Responsive polish ---- */
 @media (max-width: 479px) {
   :root {
@@ -2014,6 +2025,7 @@ img {
     width: auto;
     max-width: none;
     transform: none;
+    animation-name: toast-in-mobile;
     bottom: calc(var(--nav-h) + var(--safe-b) + 4.75rem);
   }
 
@@ -2664,4 +2676,111 @@ img {
   .data-table .cell-muted {
     white-space: normal;
   }
+}
+
+/* ===========================
+   Supabase Auth Tabs & Setup
+   =========================== */
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  border-radius: 12px;
+  background: var(--sand);
+  margin-bottom: 1.15rem;
+}
+
+.auth-tab {
+  border: 0;
+  background: transparent;
+  padding: 0.55rem 0.75rem;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.auth-tab.active {
+  background: #ffffff;
+  color: var(--teal-deep);
+  box-shadow: 0 2px 8px rgba(20, 42, 41, 0.08);
+}
+
+.login-notice {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: var(--teal-mist);
+  border: 1px solid var(--teal-soft);
+  color: var(--teal-deep);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--teal);
+  font-weight: 600;
+  font-size: 0.84rem;
+  padding: 0.15rem 0.25rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link-btn:hover {
+  color: var(--teal-deep);
+}
+
+.setup-card {
+  width: 100%;
+  max-width: 560px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.setup-code {
+  margin: 0 0 1rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: #142a29;
+  color: #e8f4f2;
+  font-size: 0.76rem;
+  max-width: 100%;
+  white-space: pre-wrap;
+  word-break: break-all;
+  line-height: 1.55;
+}
+
+.setup-steps {
+  margin: 0 0 1.2rem;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.setup-steps code,
+.setup-card .login-foot code {
+  background: var(--teal-mist);
+  color: var(--teal-deep);
+  padding: 0.1rem 0.35rem;
+  border-radius: 5px;
+  font-size: 0.8rem;
+}
+
+.setup-links {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.setup-links a {
+  text-decoration: none;
 }

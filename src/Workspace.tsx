@@ -8,7 +8,7 @@ import {
   KeyRound,
   LogOut,
   Plus,
-  RotateCcw,
+  RefreshCw,
   Search,
   ShieldCheck,
   UserCog,
@@ -99,7 +99,7 @@ export function Workspace({ user }: { user: AuthUser }) {
     return mapped
   }, [users, user])
 
-  const api = useLeads(user.id, team)
+  const api = useLeads(user.id, user.name, team)
   const [view, setView] = useState<ViewId>('today')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
@@ -367,12 +367,12 @@ export function Workspace({ user }: { user: AuthUser }) {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            disabled={api.loading}
             onClick={() => {
-              api.resetDemo()
-              notify('Demo data restored')
+              void api.refetch().then(() => notify('Leads refreshed'))
             }}
           >
-            <RotateCcw size={14} /> Reset demo data
+            <RefreshCw size={14} className={api.loading ? 'spin' : undefined} /> Refresh leads
           </button>
         </div>
       </aside>
@@ -405,6 +405,19 @@ export function Workspace({ user }: { user: AuthUser }) {
         </header>
 
         <main className="content">
+          {api.error ? (
+            <div className="empty-state" role="alert" style={{ marginBottom: '1rem' }}>
+              <h3>Could not load leads</h3>
+              <p>{api.error}</p>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void api.refetch()}
+              >
+                Try again
+              </button>
+            </div>
+          ) : null}
           {showStats ? (
             <div className="stats-row">
               <div className="stat-card">
@@ -644,8 +657,8 @@ export function Workspace({ user }: { user: AuthUser }) {
       {canWriteLeads && showAdd ? (
         <AddEnquiryModal
           onClose={() => setShowAdd(false)}
-          onSave={(input) => {
-            api.addEnquiry(input)
+          onSave={async (input) => {
+            await api.addEnquiry(input)
             setShowAdd(false)
             notify('Enquiry saved')
             setView('today')
@@ -659,23 +672,39 @@ export function Workspace({ user }: { user: AuthUser }) {
           assignees={team}
           readOnly={!canWriteLeads}
           onClose={() => setSelectedId(null)}
-          onUpdate={api.updateLead}
+          onUpdate={(id, patch) => {
+            void api.updateLead(id, patch).catch((err) => {
+              notify(err instanceof Error ? err.message : 'Could not update lead')
+            })
+          }}
           onStatus={(id, status) => {
-            api.setStatus(id, status)
-            notify(`Marked as ${STATUS_LABELS[status]}`)
+            void api
+              .setStatus(id, status)
+              .then(() => notify(`Marked as ${STATUS_LABELS[status]}`))
+              .catch((err) => notify(err instanceof Error ? err.message : 'Could not update status'))
           }}
           onNote={(id, text) => {
-            api.addNote(id, text)
-            notify('Note added')
+            void api
+              .addNote(id, text)
+              .then(() => notify('Note added'))
+              .catch((err) => notify(err instanceof Error ? err.message : 'Could not add note'))
           }}
           onSchedule={(id, at) => {
-            api.scheduleFollowUp(id, at)
-            notify(at ? 'Follow-up scheduled' : 'Follow-up cleared')
+            void api
+              .scheduleFollowUp(id, at)
+              .then(() => notify(at ? 'Follow-up scheduled' : 'Follow-up cleared'))
+              .catch((err) =>
+                notify(err instanceof Error ? err.message : 'Could not schedule follow-up'),
+              )
           }}
           onAssign={(id, assigneeId) => {
-            api.assignLead(id, assigneeId)
-            const member = team.find((m) => m.id === assigneeId)
-            notify(`Assigned to ${member?.name ?? 'team member'}`)
+            void api
+              .assignLead(id, assigneeId)
+              .then(() => {
+                const member = team.find((m) => m.id === assigneeId)
+                notify(`Assigned to ${member?.name ?? 'team member'}`)
+              })
+              .catch((err) => notify(err instanceof Error ? err.message : 'Could not assign lead'))
           }}
         />
       ) : null}

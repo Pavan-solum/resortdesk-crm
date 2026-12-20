@@ -12,7 +12,7 @@ import { formatVisitDate } from '../utils/visit'
 
 interface ImportViewProps {
   existingPhones: Set<string>
-  onImport: (rows: ParsedExcelLead[]) => number
+  onImport: (rows: ParsedExcelLead[]) => number | Promise<number>
   onToast: (message: string) => void
 }
 
@@ -146,7 +146,7 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
     setMapping(null)
   }
 
-  function confirmImport() {
+  async function confirmImport() {
     if (!preview || !mapping) return
     if (!mapping.phone) {
       onToast('Select a Phone column to continue')
@@ -156,9 +156,16 @@ export function ImportView({ existingPhones, onImport, onToast }: ImportViewProp
     const parsed = applyColumnMapping(preview.rows, mapping, existingPhones)
     setResult(parsed)
     if (parsed.imported.length > 0) {
-      const count = onImport(parsed.imported)
-      onToast(`Imported ${count} lead${count === 1 ? '' : 's'}`)
-      clearPreview()
+      setBusy(true)
+      try {
+        const count = await onImport(parsed.imported)
+        onToast(`Imported ${count} lead${count === 1 ? '' : 's'}`)
+        clearPreview()
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Import failed')
+      } finally {
+        setBusy(false)
+      }
     } else {
       onToast('No new leads to import with this mapping')
     }

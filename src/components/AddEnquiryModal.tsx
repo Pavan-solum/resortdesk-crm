@@ -14,7 +14,7 @@ interface AddEnquiryModalProps {
     days?: number | null
     people?: number | null
     source: LeadSource
-  }) => void
+  }) => void | Promise<void>
 }
 
 export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
@@ -27,12 +27,15 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
   const [people, setPeople] = useState('')
   const [source, setSource] = useState<LeadSource>('call')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (saving) return
     setError('')
+    setSaving(true)
     try {
-      onSave({
+      await onSave({
         phone,
         name,
         notes,
@@ -44,6 +47,8 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save enquiry')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -183,8 +188,8 @@ export function AddEnquiryModal({ onClose, onSave }: AddEnquiryModalProps) {
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              Save enquiry
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving…' : 'Save enquiry'}
             </button>
           </div>
         </form>
