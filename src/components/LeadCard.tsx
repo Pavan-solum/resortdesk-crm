@@ -1,7 +1,6 @@
 import type { CSSProperties, MouseEvent } from 'react'
 import { MessageCircle, Phone } from 'lucide-react'
-import { STAFF } from '../data/staff'
-import type { Lead } from '../types'
+import type { Lead, TeamMember } from '../types'
 import { SOURCE_LABELS, STATUS_LABELS } from '../types'
 import { followUpLabel, isOverdue } from '../utils/dates'
 import { formatPhone, telLink, whatsappLink } from '../utils/phone'
@@ -12,12 +11,12 @@ interface LeadCardProps {
   onOpen: (id: string) => void
   style?: CSSProperties
   showAssignee?: boolean
+  assignee?: TeamMember
 }
 
-export function LeadCard({ lead, onOpen, style, showAssignee = true }: LeadCardProps) {
+export function LeadCard({ lead, onOpen, style, showAssignee = true, assignee }: LeadCardProps) {
   const overdue = isOverdue(lead.followUpAt)
   const displayName = lead.name.trim() || 'Unnamed enquiry'
-  const assignee = STAFF.find((s) => s.id === lead.assigneeId)
 
   function stop(e: MouseEvent) {
     e.stopPropagation()

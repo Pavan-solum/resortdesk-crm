@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SEED_LEADS } from '../data/seed'
-import { STAFF } from '../data/staff'
-import type { Lead, LeadSource, LeadStatus } from '../types'
+import type { Lead, LeadSource, LeadStatus, TeamMember } from '../types'
 import { normalizePhone } from '../utils/phone'
 import { isDueToday, isOverdue } from '../utils/dates'
 import type { ParsedExcelLead } from '../utils/excel'
 
 const STORAGE_KEY = 'resortdesk.leads.v3'
 const LEGACY_KEYS = ['resortdesk.leads.v2', 'resortdesk.leads.v1']
-const DEFAULT_STAFF = STAFF[0].id
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
+/**
+ * Leads saved before auth existed used fake staff ids like "staff-sk".
+ * Anything that is not a real user UUID is assigned to the signed-in user.
+ */
+function migrateLead(raw: Partial<Lead> & { phone: string }, fallbackAssignee: string): Lead {
+  const assigneeId =
+    typeof raw.assigneeId === 'string' && UUID_RE.test(raw.assigneeId)
+      ? raw.assigneeId
+      : fallbackAssignee
   return {
     id: raw.id ?? `ld-${Math.random().toString(36).slice(2, 9)}`,
     phone: normalizePhone(raw.phone),
@@ -22,7 +29,7 @@ function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
     people: typeof raw.people === 'number' ? raw.people : null,
     source: raw.source ?? 'call',
     status: raw.status ?? 'new',
-    assigneeId: raw.assigneeId ?? DEFAULT_STAFF,
+    assigneeId,
     followUpAt: raw.followUpAt ?? null,
     createdAt: raw.createdAt ?? new Date().toISOString(),
     updatedAt: raw.updatedAt ?? new Date().toISOString(),
@@ -30,7 +37,7 @@ function migrateLead(raw: Partial<Lead> & { phone: string }): Lead {
   }
 }
 
-function loadLeads(): Lead[] {
+function loadLeads(fallbackAssignee: string): Lead[] {
   try {
     let raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) {
@@ -39,14 +46,16 @@ function loadLeads(): Lead[] {
         if (raw) break
       }
     }
-    if (!raw) return SEED_LEADS
+    if (!raw) return SEED_LEADS.map((lead) => migrateLead(lead, fallbackAssignee))
     const parsed = JSON.parse(raw) as Partial<Lead>[]
-    if (!Array.isArray(parsed) || parsed.length === 0) return SEED_LEADS
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return SEED_LEADS.map((lead) => migrateLead(lead, fallbackAssignee))
+    }
     return parsed
       .filter((l): l is Partial<Lead> & { phone: string } => Boolean(l?.phone))
-      .map(migrateLead)
+      .map((lead) => migrateLead(lead, fallbackAssignee))
   } catch {
-    return SEED_LEADS
+    return SEED_LEADS.map((lead) => migrateLead(lead, fallbackAssignee))
   }
 }
 
@@ -54,8 +63,8 @@ function uid(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
 }
 
-export function useLeads(currentStaffId: string) {
-  const [leads, setLeads] = useState<Lead[]>(() => loadLeads())
+export function useLeads(currentUserId: string, team: TeamMember[]) {
+  const [leads, setLeads] = useState<Lead[]>(() => loadLeads(currentUserId))
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(leads))
@@ -67,8 +76,8 @@ export function useLeads(currentStaffId: string) {
   )
 
   const myLeads = useMemo(
-    () => leads.filter((l) => l.assigneeId === currentStaffId),
-    [leads, currentStaffId],
+    () => leads.filter((l) => l.assigneeId === currentUserId),
+    [leads, currentUserId],
   )
 
   const stats = useMemo(() => {
@@ -105,7 +114,7 @@ export function useLeads(currentStaffId: string) {
       booked: leads.filter((l) => l.status === 'booked').length,
       lost: leads.filter((l) => l.status === 'lost').length,
     }
-    const staffStats = STAFF.map((member) => {
+    const staffStats = team.map((member) => {
       const owned = leads.filter((l) => l.assigneeId === member.id)
       return {
         ...member,
@@ -120,7 +129,7 @@ export function useLeads(currentStaffId: string) {
       }
     })
     return { bySource, byStatus, staffStats }
-  }, [leads])
+  }, [leads, team])
 
   const scopeLeads = useCallback(
     (mineOnly: boolean) => (mineOnly ? myLeads : leads),
@@ -171,7 +180,7 @@ export function useLeads(currentStaffId: string) {
         people: input.people ?? null,
         source: input.source,
         status: 'new',
-        assigneeId: input.assigneeId ?? currentStaffId,
+        assigneeId: input.assigneeId ?? currentUserId,
         followUpAt: now,
         createdAt: now,
         updatedAt: now,
@@ -180,7 +189,7 @@ export function useLeads(currentStaffId: string) {
       setLeads((prev) => [lead, ...prev])
       return lead
     },
-    [phoneSet, currentStaffId],
+    [phoneSet, currentUserId],
   )
 
   const importLeads = useCallback(
@@ -197,7 +206,7 @@ export function useLeads(currentStaffId: string) {
         people: r.people,
         source: 'excel' as const,
         status: 'new' as const,
-        assigneeId: currentStaffId,
+        assigneeId: currentUserId,
         followUpAt: now,
         createdAt: now,
         updatedAt: now,
@@ -206,7 +215,7 @@ export function useLeads(currentStaffId: string) {
       setLeads((prev) => [...fresh, ...prev])
       return fresh.length
     },
-    [currentStaffId],
+    [currentUserId],
   )
 
   const updateLead = useCallback((id: string, patch: Partial<Lead>) => {
@@ -266,9 +275,10 @@ export function useLeads(currentStaffId: string) {
   }, [updateLead])
 
   const resetDemo = useCallback(() => {
-    setLeads(SEED_LEADS)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_LEADS))
-  }, [])
+    const seeded = SEED_LEADS.map((lead) => migrateLead(lead, currentUserId))
+    setLeads(seeded)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded))
+  }, [currentUserId])
 
   const getLead = useCallback(
     (id: string) => leads.find((l) => l.id === id),

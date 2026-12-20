@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { MessageCircle, Phone, X } from 'lucide-react'
-import { STAFF } from '../data/staff'
-import type { Lead, LeadStatus } from '../types'
+import type { Lead, LeadStatus, TeamMember } from '../types'
 import { PIPELINE_ORDER, SOURCE_LABELS, STATUS_LABELS, WHATSAPP_TEMPLATES } from '../types'
 import {
   fromDatetimeLocalValue,
@@ -16,6 +15,8 @@ import { PURPOSE_OPTIONS } from '../utils/visit'
 
 interface LeadDetailProps {
   lead: Lead
+  assignees: TeamMember[]
+  readOnly?: boolean
   onClose: () => void
   onUpdate: (id: string, patch: Partial<Lead>) => void
   onStatus: (id: string, status: LeadStatus) => void
@@ -26,6 +27,8 @@ interface LeadDetailProps {
 
 export function LeadDetail({
   lead,
+  assignees,
+  readOnly = false,
   onClose,
   onUpdate,
   onStatus,
@@ -83,6 +86,7 @@ export function LeadDetail({
 
   const templateText =
     WHATSAPP_TEMPLATES.find((t) => t.id === waTemplate)?.text ?? WHATSAPP_TEMPLATES[0].text
+  const assigneeKnown = assignees.some((member) => member.id === lead.assigneeId)
 
   return (
     <div className="overlay" onClick={onClose} role="presentation">
@@ -138,30 +142,45 @@ export function LeadDetail({
           <p className="template-preview">{templateText}</p>
         </div>
 
-        <div className="field" style={{ marginBottom: '1rem' }}>
-          <label>Pipeline status</label>
-          <div className="status-row">
-            {PIPELINE_ORDER.map((status) => (
-              <button
-                key={status}
-                type="button"
-                className={`pill${lead.status === status ? ' active' : ''}`}
-                onClick={() => onStatus(lead.id, status)}
-              >
-                {STATUS_LABELS[status]}
-              </button>
-            ))}
+        {readOnly ? (
+          <p className="readonly-note" data-testid="lead-readonly">
+            You have view-only access to leads. Ask an Admin for the <strong>leads.write</strong>{' '}
+            access to update this enquiry.
+          </p>
+        ) : null}
+
+        {!readOnly ? (
+          <div className="field" style={{ marginBottom: '1rem' }}>
+            <label>Pipeline status</label>
+            <div className="status-row">
+              {PIPELINE_ORDER.map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  className={`pill${lead.status === status ? ' active' : ''}`}
+                  onClick={() => onStatus(lead.id, status)}
+                >
+                  {STATUS_LABELS[status]}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         <div className="field" style={{ marginBottom: '1rem' }}>
-          <label htmlFor="detail-assignee">Assigned sales staff</label>
+          <label htmlFor="detail-assignee">Assigned to</label>
           <select
             id="detail-assignee"
-            value={lead.assigneeId}
+            value={assigneeKnown ? lead.assigneeId : ''}
+            disabled={readOnly}
             onChange={(e) => onAssign(lead.id, e.target.value)}
           >
-            {STAFF.map((member) => (
+            {!assigneeKnown ? (
+              <option value="" disabled>
+                Unassigned
+              </option>
+            ) : null}
+            {assignees.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.name} · {member.role}
               </option>
@@ -169,6 +188,7 @@ export function LeadDetail({
           </select>
         </div>
 
+        {!readOnly ? (
         <div className="form-grid" style={{ marginBottom: '1rem' }}>
           <div className="field">
             <label htmlFor="detail-name">Guest name</label>
@@ -257,7 +277,10 @@ export function LeadDetail({
             />
           </div>
         </div>
+        ) : null}
 
+        {!readOnly ? (
+        <>
         <form className="form-grid" onSubmit={saveFollowUp} style={{ marginBottom: '1rem' }}>
           <div className="field">
             <label htmlFor="detail-followup">Next follow-up</label>
@@ -324,6 +347,8 @@ export function LeadDetail({
             </button>
           </div>
         </form>
+        </>
+        ) : null}
 
         {lead.history.length > 0 ? (
           <div style={{ marginTop: '1.25rem' }}>
