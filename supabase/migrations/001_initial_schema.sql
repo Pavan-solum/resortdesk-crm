@@ -1,5 +1,4 @@
--- ResortDesk CRM — Full Supabase schema, dynamic Roles & Access, triggers, and RLS
--- Run in Supabase Dashboard -> SQL Editor (or `supabase db push`).
+-- ResortDesk CRM — Hardened Supabase schema, dynamic Roles & Access, triggers, and RLS
 -- Preserves all access codes used by the frontend:
 --   leads.read, leads.write, leads.import, insights.read,
 --   users.read, users.write, roles.read, roles.write
@@ -7,12 +6,13 @@
 create extension if not exists pgcrypto;
 
 -- ============================================================================
--- Helpers
+-- Helpers (immutable / explicit search_path)
 -- ============================================================================
 create or replace function public.normalize_phone(raw text)
 returns text
 language sql
 immutable
+set search_path = ''
 as $$
   select case
     when length(regexp_replace(coalesce(raw, ''), '\D', '', 'g')) > 10
@@ -24,6 +24,7 @@ $$;
 create or replace function public.touch_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at := now();
@@ -111,7 +112,16 @@ create index if not exists idx_leads_assignee on public.leads (assignee_id);
 create index if not exists idx_leads_status on public.leads (status);
 create index if not exists idx_leads_follow_up on public.leads (follow_up_at);
 create index if not exists idx_leads_created on public.leads (created_at desc);
+create index if not exists idx_leads_created_by on public.leads (created_by);
 create index if not exists idx_lead_notes_lead_created on public.lead_notes (lead_id, created_at desc);
+create index if not exists idx_lead_notes_author on public.lead_notes (author_id);
+
+-- Explicit Data API grants (anon has NO access to CRM tables)
+revoke all on public.access, public.roles, public.role_access, public.profiles, public.leads, public.lead_notes from anon;
+grant select on public.access to authenticated;
+grant select, insert, update, delete on public.roles, public.role_access, public.leads to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, delete on public.lead_notes to authenticated;
 
 -- ============================================================================
 -- Seed built-in Access Codes & System Roles
@@ -132,7 +142,6 @@ insert into public.roles (code, name, description, is_system) values
   ('agent', 'Agent', 'View and manage assigned enquiries and follow-ups.', true)
 on conflict (code) do nothing;
 
--- Admin gets every access code
 insert into public.role_access (role_id, access_id)
 select r.id, a.id
 from public.roles r
@@ -140,7 +149,6 @@ cross join public.access a
 where r.code = 'admin'
 on conflict do nothing;
 
--- Agent gets leads.read and leads.write only
 insert into public.role_access (role_id, access_id)
 select r.id, a.id
 from public.roles r
@@ -149,7 +157,7 @@ where r.code = 'agent'
 on conflict do nothing;
 
 -- ============================================================================
--- Security-definer Authorization Helpers (avoid RLS recursion)
+-- Authorization Helper Functions (SECURITY DEFINER, locked down from anon/PUBLIC)
 -- ============================================================================
 create or replace function public.is_active_user()
 returns boolean
@@ -158,12 +166,13 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = auth.uid()
-      and active = true
-  );
+  select (select auth.uid()) is not null
+     and exists (
+       select 1
+       from public.profiles
+       where id = (select auth.uid())
+         and active = true
+     );
 $$;
 
 create or replace function public.current_role_code()
@@ -176,7 +185,20 @@ as $$
   select r.code
   from public.profiles p
   join public.roles r on r.id = p.role_id
-  where p.id = auth.uid()
+  where p.id = (select auth.uid())
+    and p.active = true;
+$$;
+
+create or replace function public.current_user_role_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.role_id
+  from public.profiles p
+  where p.id = (select auth.uid())
     and p.active = true;
 $$;
 
@@ -187,18 +209,18 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (
-    select 1
-    from public.profiles p
-    join public.role_access ra on ra.role_id = p.role_id
-    join public.access a on a.id = ra.access_id
-    where p.id = auth.uid()
-      and p.active = true
-      and a.code = p_code
-  );
+  select (select auth.uid()) is not null
+     and exists (
+       select 1
+       from public.profiles p
+       join public.role_access ra on ra.role_id = p.role_id
+       join public.access a on a.id = ra.access_id
+       where p.id = (select auth.uid())
+         and p.active = true
+         and a.code = p_code
+     );
 $$;
 
--- Users with team/reporting/import privileges can see all leads; basic agents see only their own.
 create or replace function public.can_view_all_leads()
 returns boolean
 language sql
@@ -206,10 +228,13 @@ stable
 security definer
 set search_path = public
 as $$
-  select public.current_role_code() = 'admin'
-      or public.has_access('users.read')
-      or public.has_access('insights.read')
-      or public.has_access('leads.import');
+  select (select auth.uid()) is not null
+     and (
+       public.current_role_code() = 'admin'
+       or public.has_access('users.read')
+       or public.has_access('insights.read')
+       or public.has_access('leads.import')
+     );
 $$;
 
 -- Global duplicate phone check without exposing other agents' leads
@@ -238,7 +263,22 @@ begin
 end;
 $$;
 
-revoke all on function public.check_phone_exists(text) from public;
+-- Lock down SECURITY DEFINER functions from PUBLIC and anon
+revoke all on function public.is_active_user() from public, anon;
+revoke all on function public.current_role_code() from public, anon;
+revoke all on function public.current_user_role_id() from public, anon;
+revoke all on function public.has_access(text) from public, anon;
+revoke all on function public.can_view_all_leads() from public, anon;
+revoke all on function public.check_phone_exists(text) from public, anon;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.prevent_self_role_escalation() from public, anon, authenticated;
+revoke all on function public.protect_last_admin() from public, anon, authenticated;
+
+grant execute on function public.is_active_user() to authenticated;
+grant execute on function public.current_role_code() to authenticated;
+grant execute on function public.current_user_role_id() to authenticated;
+grant execute on function public.has_access(text) to authenticated;
+grant execute on function public.can_view_all_leads() to authenticated;
 grant execute on function public.check_phone_exists(text) to authenticated;
 
 -- ============================================================================
@@ -262,6 +302,7 @@ create trigger trg_leads_updated_at
 create or replace function public.normalize_lead_phone()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.phone := public.normalize_phone(new.phone);
@@ -321,7 +362,7 @@ security definer
 set search_path = public
 as $$
 begin
-  if auth.uid() is null or public.has_access('users.write') then
+  if (select auth.uid()) is null or public.has_access('users.write') then
     return new;
   end if;
   if new.role_id is distinct from old.role_id then
@@ -392,6 +433,7 @@ create trigger trg_profiles_protect_last_admin
 create or replace function public.protect_system_roles()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   if tg_op = 'DELETE' and old.is_system then
@@ -434,7 +476,7 @@ create policy "roles_select_scoped"
     and (
       public.has_access('roles.read')
       or public.has_access('users.read')
-      or id = (select role_id from public.profiles where id = auth.uid())
+      or id = public.current_user_role_id()
     )
   );
 
@@ -463,7 +505,7 @@ create policy "role_access_select_scoped"
     and (
       public.has_access('roles.read')
       or public.has_access('users.read')
-      or role_id = (select role_id from public.profiles where id = auth.uid())
+      or role_id = public.current_user_role_id()
     )
   );
 
@@ -482,7 +524,7 @@ drop policy if exists "profiles_select_scoped" on public.profiles;
 create policy "profiles_select_scoped"
   on public.profiles for select to authenticated
   using (
-    id = auth.uid()
+    id = (select auth.uid())
     or public.has_access('users.read')
   );
 
@@ -490,11 +532,11 @@ drop policy if exists "profiles_update_scoped" on public.profiles;
 create policy "profiles_update_scoped"
   on public.profiles for update to authenticated
   using (
-    id = auth.uid()
+    id = (select auth.uid())
     or public.has_access('users.write')
   )
   with check (
-    id = auth.uid()
+    id = (select auth.uid())
     or public.has_access('users.write')
   );
 
@@ -506,7 +548,7 @@ create policy "leads_select_scoped"
     public.has_access('leads.read')
     and (
       public.can_view_all_leads()
-      or assignee_id = auth.uid()
+      or assignee_id = (select auth.uid())
     )
   );
 
@@ -520,7 +562,7 @@ create policy "leads_insert_scoped"
     )
     and (
       public.can_view_all_leads()
-      or assignee_id = auth.uid()
+      or assignee_id = (select auth.uid())
     )
   );
 
@@ -531,14 +573,14 @@ create policy "leads_update_scoped"
     public.has_access('leads.write')
     and (
       public.can_view_all_leads()
-      or assignee_id = auth.uid()
+      or assignee_id = (select auth.uid())
     )
   )
   with check (
     public.has_access('leads.write')
     and (
       public.can_view_all_leads()
-      or assignee_id = auth.uid()
+      or assignee_id = (select auth.uid())
     )
   );
 
@@ -560,7 +602,7 @@ create policy "lead_notes_select_scoped"
       public.can_view_all_leads()
       or exists (
         select 1 from public.leads l
-        where l.id = lead_notes.lead_id and l.assignee_id = auth.uid()
+        where l.id = lead_notes.lead_id and l.assignee_id = (select auth.uid())
       )
     )
   );
@@ -570,12 +612,12 @@ create policy "lead_notes_insert_scoped"
   on public.lead_notes for insert to authenticated
   with check (
     public.has_access('leads.write')
-    and author_id = auth.uid()
+    and author_id = (select auth.uid())
     and (
       public.can_view_all_leads()
       or exists (
         select 1 from public.leads l
-        where l.id = lead_notes.lead_id and l.assignee_id = auth.uid()
+        where l.id = lead_notes.lead_id and l.assignee_id = (select auth.uid())
       )
     )
   );
