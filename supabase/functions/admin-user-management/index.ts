@@ -2,6 +2,7 @@
 // Server-side privileged user operations using SUPABASE_SERVICE_ROLE_KEY.
 // Supports:
 //   - action: 'create_user'    { email, name, password, roleId }
+//   - action: 'update_user'    { userId, name?, roleId?, active? }
 //   - action: 'reset_password' { userId, newPassword }
 //
 // Deploy:
@@ -133,6 +134,52 @@ Deno.serve(async (req) => {
     }
 
     return json(201, { user: profile })
+  }
+
+  if (action === 'update_user') {
+    const userId = String(payload.userId ?? '')
+    if (!userId) return json(400, { error: 'userId is required' })
+
+    const patch: Record<string, unknown> = {}
+    if (payload.name !== undefined) {
+      const name = String(payload.name).trim()
+      if (name.length < 2) return json(400, { error: 'Full name must be at least 2 characters.' })
+      patch.name = name
+    }
+    if (payload.roleId !== undefined) {
+      const roleId = String(payload.roleId)
+      const { data: role } = await adminClient
+        .from('roles')
+        .select('id')
+        .eq('id', roleId)
+        .single()
+      if (!role) return json(400, { error: 'Selected role does not exist.' })
+      patch.role_id = role.id
+    }
+    if (payload.active !== undefined) {
+      const active = Boolean(payload.active)
+      if (!active && userId === caller.id) {
+        return json(400, { error: 'You cannot deactivate your own account.' })
+      }
+      patch.active = active
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return json(400, { error: 'No fields provided to update.' })
+    }
+
+    const { data: updated, error: updErr } = await adminClient
+      .from('profiles')
+      .update(patch)
+      .eq('id', userId)
+      .select('id, email, name, active, last_login_at, created_at, updated_at, role:roles(id, code, name)')
+      .single()
+
+    if (updErr) {
+      return json(400, { error: updErr.message })
+    }
+
+    return json(200, { user: updated })
   }
 
   if (action === 'reset_password') {

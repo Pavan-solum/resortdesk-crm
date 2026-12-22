@@ -161,19 +161,19 @@ export async function createUser(input: CreateUserInput): Promise<UserDto> {
 
 export async function updateUser(id: string, patch: UpdateUserInput): Promise<UserDto> {
   const client = requireClient()
-  const body: Record<string, unknown> = {}
-  if (patch.name !== undefined) body.name = patch.name.trim()
-  if (patch.roleId !== undefined) body.role_id = patch.roleId
-  if (patch.active !== undefined) body.active = patch.active
-
-  const { data, error } = await client
-    .from('profiles')
-    .update(body)
-    .eq('id', id)
-    .select('id, email, name, active, last_login_at, created_at, updated_at, role:roles(id, code, name)')
-    .single()
-  if (error) throw new Error(error.message)
-  return mapUserRow(data as unknown as RawUserRow)
+  const { data, error } = await client.functions.invoke('admin-user-management', {
+    body: {
+      action: 'update_user',
+      userId: id,
+      name: patch.name,
+      roleId: patch.roleId,
+      active: patch.active,
+    },
+  })
+  if (error || !data?.user) {
+    throw new Error(await extractFunctionError(error, 'Could not update user.'))
+  }
+  return mapUserRow(data.user as RawUserRow)
 }
 
 export async function resetUserPassword(id: string, newPassword: string): Promise<UserDto> {

@@ -84,11 +84,15 @@ export async function loginRequest(email: string, password: string): Promise<voi
     throw new Error('Invalid email or password.')
   }
 
-  // Record last_login_at (best-effort)
-  await client
-    .from('profiles')
-    .update({ last_login_at: new Date().toISOString() })
-    .eq('id', data.user.id)
+  // Record last_login_at (best-effort so a blocked PATCH never breaks sign-in)
+  try {
+    await client
+      .from('profiles')
+      .update({ last_login_at: new Date().toISOString() })
+      .eq('id', data.user.id)
+  } catch {
+    // ignore non-critical login timestamp failure
+  }
 }
 
 export async function signUpRequest(
