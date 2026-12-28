@@ -12,18 +12,24 @@ import {
   loginRequest,
   logoutAllRequest,
   logoutRequest,
+  requestPasswordReset as requestPasswordResetApi,
   restoreSession,
+  signUpRequest,
   type AuthUser,
+  type SignUpResult,
 } from '../lib/authApi'
-import { setAccessToken, setSessionExpiredHandler } from '../lib/http'
+import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'guest'
 
 interface AuthContextValue {
+  configured: boolean
   status: AuthStatus
   user: AuthUser | null
   can: (code: string) => boolean
   login: (email: string, password: string) => Promise<void>
+  signup: (name: string, email: string, password: string) => Promise<SignUpResult>
+  requestPasswordReset: (email: string) => Promise<void>
   logout: () => Promise<void>
   logoutAll: () => Promise<void>
   refreshUser: () => Promise<AuthUser | null>
@@ -32,17 +38,12 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AuthStatus>('loading')
+  const [status, setStatus] = useState<AuthStatus>(isSupabaseConfigured ? 'loading' : 'guest')
   const [user, setUser] = useState<AuthUser | null>(null)
 
   useEffect(() => {
+    if (!supabase) return
     let cancelled = false
-    setSessionExpiredHandler(() => {
-      if (cancelled) return
-      setAccessToken(null)
-      setUser(null)
-      setStatus('guest')
-    })
 
     restoreSession()
       .then((restored) => {
@@ -62,9 +63,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })
 
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return
+      if (event === 'SIGNED_OUT' || !session) {
+        setUser(null)
+        setStatus('guest')
+        return
+      }
+      if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        window.setTimeout(() => {
+          if (cancelled) return
+          fetchMe()
+            .then((me) => {
+              if (!cancelled) {
+                setUser(me)
+                setStatus('authenticated')
+              }
+            })
+            .catch(() => {
+              if (!cancelled) {
+                setUser(null)
+                setStatus('guest')
+              }
+            })
+        }, 0)
+      }
+    })
+
     return () => {
       cancelled = true
-      setSessionExpiredHandler(null)
+      sub.subscription.unsubscribe()
     }
   }, [])
 
@@ -73,6 +101,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const me = await fetchMe()
     setUser(me)
     setStatus('authenticated')
+  }, [])
+
+  const signup = useCallback(async (name: string, email: string, password: string) => {
+    const result = await signUpRequest(name, email, password)
+    if (!result.needsEmailConfirmation) {
+      const me = await fetchMe()
+      setUser(me)
+      setStatus('authenticated')
+    }
+    return result
+  }, [])
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    await requestPasswordResetApi(email)
   }, [])
 
   const logout = useCallback(async () => {
@@ -103,8 +145,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, can, login, logout, logoutAll, refreshUser }),
-    [status, user, can, login, logout, logoutAll, refreshUser],
+    () => ({
+      configured: isSupabaseConfigured,
+      status,
+      user,
+      can,
+      login,
+      signup,
+      requestPasswordReset,
+      logout,
+      logoutAll,
+      refreshUser,
+    }),
+    [status, user, can, login, signup, requestPasswordReset, logout, logoutAll, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

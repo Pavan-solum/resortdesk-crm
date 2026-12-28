@@ -1,74 +1,119 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { SEED_LEADS } from '../data/seed'
-import type { Lead, LeadSource, LeadStatus, TeamMember } from '../types'
-import { normalizePhone } from '../utils/phone'
+import { supabase } from '../lib/supabase'
+import type { Lead, LeadNote, LeadSource, LeadStatus, TeamMember } from '../types'
 import { isDueToday, isOverdue } from '../utils/dates'
 import type { ParsedExcelLead } from '../utils/excel'
+import { normalizePhone } from '../utils/phone'
 
-const STORAGE_KEY = 'resortdesk.leads.v3'
-const LEGACY_KEYS = ['resortdesk.leads.v2', 'resortdesk.leads.v1']
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+interface LeadNoteRow {
+  id: string
+  text: string
+  author_name: string
+  created_at: string
+}
 
-/**
- * Leads saved before auth existed used fake staff ids like "staff-sk".
- * Anything that is not a real user UUID is assigned to the signed-in user.
- */
-function migrateLead(raw: Partial<Lead> & { phone: string }, fallbackAssignee: string): Lead {
-  const assigneeId =
-    typeof raw.assigneeId === 'string' && UUID_RE.test(raw.assigneeId)
-      ? raw.assigneeId
-      : fallbackAssignee
+interface LeadRow {
+  id: string
+  phone: string
+  name: string
+  notes: string
+  visit_date: string
+  purpose: string
+  days: number | null
+  people: number | null
+  source: LeadSource
+  status: LeadStatus
+  assignee_id: string | null
+  follow_up_at: string | null
+  created_at: string
+  updated_at: string
+  lead_notes?: LeadNoteRow[]
+}
+
+function mapNote(row: LeadNoteRow): LeadNote {
   return {
-    id: raw.id ?? `ld-${Math.random().toString(36).slice(2, 9)}`,
-    phone: normalizePhone(raw.phone),
-    name: raw.name ?? '',
-    notes: raw.notes ?? '',
-    visitDate: raw.visitDate ?? '',
-    purpose: raw.purpose ?? '',
-    days: typeof raw.days === 'number' ? raw.days : null,
-    people: typeof raw.people === 'number' ? raw.people : null,
-    source: raw.source ?? 'call',
-    status: raw.status ?? 'new',
-    assigneeId,
-    followUpAt: raw.followUpAt ?? null,
-    createdAt: raw.createdAt ?? new Date().toISOString(),
-    updatedAt: raw.updatedAt ?? new Date().toISOString(),
-    history: Array.isArray(raw.history) ? raw.history : [],
+    id: row.id,
+    text: row.author_name ? `${row.text} — ${row.author_name}` : row.text,
+    createdAt: row.created_at,
   }
 }
 
-function loadLeads(fallbackAssignee: string): Lead[] {
-  try {
-    let raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) {
-      for (const key of LEGACY_KEYS) {
-        raw = localStorage.getItem(key)
-        if (raw) break
-      }
-    }
-    if (!raw) return SEED_LEADS.map((lead) => migrateLead(lead, fallbackAssignee))
-    const parsed = JSON.parse(raw) as Partial<Lead>[]
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return SEED_LEADS.map((lead) => migrateLead(lead, fallbackAssignee))
-    }
-    return parsed
-      .filter((l): l is Partial<Lead> & { phone: string } => Boolean(l?.phone))
-      .map((lead) => migrateLead(lead, fallbackAssignee))
-  } catch {
-    return SEED_LEADS.map((lead) => migrateLead(lead, fallbackAssignee))
+function mapLead(row: LeadRow): Lead {
+  const history = [...(row.lead_notes ?? [])]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map(mapNote)
+  return {
+    id: row.id,
+    phone: normalizePhone(row.phone),
+    name: row.name,
+    notes: row.notes,
+    visitDate: row.visit_date,
+    purpose: row.purpose,
+    days: row.days,
+    people: row.people,
+    source: row.source,
+    status: row.status,
+    assigneeId: row.assignee_id ?? '',
+    followUpAt: row.follow_up_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    history,
   }
 }
 
-function uid(prefix: string): string {
-  return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
+function leadPatchToRow(patch: Partial<Lead>): Record<string, unknown> {
+  const row: Record<string, unknown> = {}
+  if (patch.name !== undefined) row.name = patch.name.trim()
+  if (patch.notes !== undefined) row.notes = patch.notes.trim()
+  if (patch.visitDate !== undefined) row.visit_date = patch.visitDate.trim()
+  if (patch.purpose !== undefined) row.purpose = patch.purpose.trim()
+  if (patch.days !== undefined) row.days = patch.days
+  if (patch.people !== undefined) row.people = patch.people
+  if (patch.source !== undefined) row.source = patch.source
+  if (patch.status !== undefined) row.status = patch.status
+  if (patch.assigneeId !== undefined) row.assignee_id = patch.assigneeId || null
+  if (patch.followUpAt !== undefined) row.follow_up_at = patch.followUpAt
+  if (patch.phone !== undefined) row.phone = normalizePhone(patch.phone)
+  return row
 }
 
-export function useLeads(currentUserId: string, team: TeamMember[]) {
-  const [leads, setLeads] = useState<Lead[]>(() => loadLeads(currentUserId))
+function requireClient() {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  return supabase
+}
+
+const LEAD_SELECT =
+  'id, phone, name, notes, visit_date, purpose, days, people, source, status, assignee_id, follow_up_at, created_at, updated_at, lead_notes(id, text, author_name, created_at)'
+
+export function useLeads(currentUserId: string, currentUserName: string, team: TeamMember[]) {
+  const [leads, setLeads] = useState<Lead[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const refetch = useCallback(async () => {
+    if (!supabase) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    const { data, error: fetchErr } = await supabase
+      .from('leads')
+      .select(LEAD_SELECT)
+      .order('created_at', { ascending: false })
+
+    if (fetchErr) {
+      setError(fetchErr.message)
+      setLoading(false)
+      return
+    }
+    setLeads(((data ?? []) as unknown as LeadRow[]).map(mapLead))
+    setError(null)
+    setLoading(false)
+  }, [])
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(leads))
-  }, [leads])
+    void refetch()
+  }, [refetch, currentUserId])
 
   const phoneSet = useMemo(
     () => new Set(leads.map((l) => normalizePhone(l.phone))),
@@ -153,7 +198,7 @@ export function useLeads(currentUserId: string, team: TeamMember[]) {
   )
 
   const addEnquiry = useCallback(
-    (input: {
+    async (input: {
       phone: string
       name?: string
       notes?: string
@@ -163,122 +208,167 @@ export function useLeads(currentUserId: string, team: TeamMember[]) {
       people?: number | null
       source: LeadSource
       assigneeId?: string
-    }) => {
+    }): Promise<Lead> => {
+      const client = requireClient()
       const phone = normalizePhone(input.phone)
       if (!phone) throw new Error('Phone number is required')
-      if (phoneSet.has(phone)) throw new Error('A lead with this phone already exists')
+
+      // Global dedup check via SECURITY DEFINER RPC (safe for scoped agents).
+      const { data: exists, error: rpcErr } = await client.rpc('check_phone_exists', {
+        p_phone: phone,
+      })
+      if (!rpcErr && exists) {
+        throw new Error('A lead with this phone already exists')
+      }
 
       const now = new Date().toISOString()
-      const lead: Lead = {
-        id: uid('ld'),
-        phone,
-        name: input.name?.trim() ?? '',
-        notes: input.notes?.trim() ?? '',
-        visitDate: input.visitDate?.trim() ?? '',
-        purpose: input.purpose?.trim() ?? '',
-        days: input.days ?? null,
-        people: input.people ?? null,
-        source: input.source,
-        status: 'new',
-        assigneeId: input.assigneeId ?? currentUserId,
-        followUpAt: now,
-        createdAt: now,
-        updatedAt: now,
-        history: [],
+      const { data, error: insertErr } = await client
+        .from('leads')
+        .insert({
+          phone,
+          name: input.name?.trim() ?? '',
+          notes: input.notes?.trim() ?? '',
+          visit_date: input.visitDate?.trim() ?? '',
+          purpose: input.purpose?.trim() ?? '',
+          days: input.days ?? null,
+          people: input.people ?? null,
+          source: input.source,
+          status: 'new',
+          assignee_id: input.assigneeId ?? currentUserId,
+          follow_up_at: now,
+          created_by: currentUserId,
+        })
+        .select(LEAD_SELECT)
+        .single()
+
+      if (insertErr) {
+        if (insertErr.code === '23505') {
+          throw new Error('A lead with this phone already exists')
+        }
+        throw new Error(insertErr.message)
       }
+
+      const lead = mapLead(data as unknown as LeadRow)
       setLeads((prev) => [lead, ...prev])
       return lead
     },
-    [phoneSet, currentUserId],
+    [currentUserId],
   )
 
   const importLeads = useCallback(
-    (rows: ParsedExcelLead[]) => {
+    async (rows: ParsedExcelLead[]): Promise<number> => {
+      const client = requireClient()
       const now = new Date().toISOString()
-      const fresh: Lead[] = rows.map((r) => ({
-        id: uid('ld'),
+      const payload = rows.map((r) => ({
         phone: normalizePhone(r.phone),
         name: r.name,
         notes: r.notes,
-        visitDate: r.visitDate,
+        visit_date: r.visitDate,
         purpose: r.purpose,
         days: r.days,
         people: r.people,
         source: 'excel' as const,
         status: 'new' as const,
-        assigneeId: currentUserId,
-        followUpAt: now,
-        createdAt: now,
-        updatedAt: now,
-        history: [],
+        assignee_id: currentUserId,
+        follow_up_at: now,
+        created_by: currentUserId,
       }))
-      setLeads((prev) => [...fresh, ...prev])
-      return fresh.length
+
+      const { data, error: insErr } = await client
+        .from('leads')
+        .upsert(payload, { onConflict: 'phone', ignoreDuplicates: true })
+        .select(LEAD_SELECT)
+
+      if (insErr) throw new Error(insErr.message)
+      const inserted = ((data ?? []) as unknown as LeadRow[]).map(mapLead)
+      if (inserted.length > 0) {
+        setLeads((prev) => [...inserted, ...prev])
+      }
+      return inserted.length
     },
     [currentUserId],
   )
 
-  const updateLead = useCallback((id: string, patch: Partial<Lead>) => {
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === id
-          ? { ...l, ...patch, updatedAt: new Date().toISOString() }
-          : l,
-      ),
-    )
+  const updateLead = useCallback(async (id: string, patch: Partial<Lead>) => {
+    const client = requireClient()
+    const rowPatch = leadPatchToRow(patch)
+    const { data, error: updErr } = await client
+      .from('leads')
+      .update(rowPatch)
+      .eq('id', id)
+      .select(LEAD_SELECT)
+      .single()
+    if (updErr) throw new Error(updErr.message)
+    const updated = mapLead(data as unknown as LeadRow)
+    setLeads((prev) => prev.map((l) => (l.id === id ? updated : l)))
   }, [])
 
-  const setStatus = useCallback((id: string, status: LeadStatus) => {
-    setLeads((prev) =>
-      prev.map((l) => {
-        if (l.id !== id) return l
-        const closed = status === 'booked' || status === 'lost'
-        return {
-          ...l,
-          status,
-          followUpAt: closed ? null : l.followUpAt,
-          updatedAt: new Date().toISOString(),
-        }
-      }),
-    )
+  const setStatus = useCallback(
+    async (id: string, status: LeadStatus) => {
+      const closed = status === 'booked' || status === 'lost'
+      const current = leads.find((l) => l.id === id)
+      await updateLead(id, {
+        status,
+        followUpAt: closed ? null : current?.followUpAt ?? null,
+      })
+    },
+    [leads, updateLead],
+  )
+
+  const addNote = useCallback(
+    async (id: string, text: string) => {
+      const client = requireClient()
+      const trimmed = text.trim()
+      if (!trimmed) return
+      const { data: noteRow, error: noteErr } = await client
+        .from('lead_notes')
+        .insert({
+          lead_id: id,
+          author_id: currentUserId,
+          author_name: currentUserName,
+          text: trimmed,
+        })
+        .select('id, text, author_name, created_at')
+        .single()
+      if (noteErr) throw new Error(noteErr.message)
+
+      const note = mapNote(noteRow as LeadNoteRow)
+      setLeads((prev) =>
+        prev.map((l) =>
+          l.id === id
+            ? {
+                ...l,
+                notes: l.notes || trimmed,
+                updatedAt: new Date().toISOString(),
+                history: [note, ...l.history],
+              }
+            : l,
+        ),
+      )
+    },
+    [currentUserId, currentUserName],
+  )
+
+  const scheduleFollowUp = useCallback(
+    async (id: string, followUpAt: string | null) => {
+      await updateLead(id, { followUpAt })
+    },
+    [updateLead],
+  )
+
+  const assignLead = useCallback(
+    async (id: string, assigneeId: string) => {
+      await updateLead(id, { assigneeId })
+    },
+    [updateLead],
+  )
+
+  const deleteLead = useCallback(async (id: string) => {
+    const client = requireClient()
+    const { error: delErr } = await client.from('leads').delete().eq('id', id)
+    if (delErr) throw new Error(delErr.message)
+    setLeads((prev) => prev.filter((l) => l.id !== id))
   }, [])
-
-  const addNote = useCallback((id: string, text: string) => {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    setLeads((prev) =>
-      prev.map((l) => {
-        if (l.id !== id) return l
-        return {
-          ...l,
-          notes: l.notes ? l.notes : trimmed,
-          updatedAt: new Date().toISOString(),
-          history: [
-            {
-              id: uid('n'),
-              text: trimmed,
-              createdAt: new Date().toISOString(),
-            },
-            ...l.history,
-          ],
-        }
-      }),
-    )
-  }, [])
-
-  const scheduleFollowUp = useCallback((id: string, followUpAt: string | null) => {
-    updateLead(id, { followUpAt })
-  }, [updateLead])
-
-  const assignLead = useCallback((id: string, assigneeId: string) => {
-    updateLead(id, { assigneeId })
-  }, [updateLead])
-
-  const resetDemo = useCallback(() => {
-    const seeded = SEED_LEADS.map((lead) => migrateLead(lead, currentUserId))
-    setLeads(seeded)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded))
-  }, [currentUserId])
 
   const getLead = useCallback(
     (id: string) => leads.find((l) => l.id === id),
@@ -287,6 +377,9 @@ export function useLeads(currentUserId: string, team: TeamMember[]) {
 
   return {
     leads,
+    loading,
+    error,
+    refetch,
     myLeads,
     phoneSet,
     stats,
@@ -301,7 +394,7 @@ export function useLeads(currentUserId: string, team: TeamMember[]) {
     addNote,
     scheduleFollowUp,
     assignLead,
-    resetDemo,
+    deleteLead,
     getLead,
   }
 }

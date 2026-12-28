@@ -1,10 +1,15 @@
 import { useAuth } from './auth/AuthContext'
 import { LoginPage } from './auth/LoginPage'
 import { BrandMark } from './components/BrandMark'
+import { SetupRequired } from './components/SetupRequired'
 import { Workspace } from './Workspace'
 
 export default function App() {
-  const { status, user } = useAuth()
+  const { configured, status, user } = useAuth()
+
+  if (!configured) {
+    return <SetupRequired />
+  }
 
   if (status === 'loading') {
     return (
@@ -22,5 +27,5 @@ export default function App() {
     return <LoginPage />
   }
 
-  return <Workspace user={user} />
+  return <Workspace key={user.id} user={user} />
 }
