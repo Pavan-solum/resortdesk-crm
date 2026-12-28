@@ -25,6 +25,7 @@ import { InsightsView } from './components/InsightsView'
 import { LeadCard } from './components/LeadCard'
 import { LeadDetail } from './components/LeadDetail'
 import { PipelineView } from './components/PipelineView'
+import { SalesCopilot } from './components/SalesCopilot'
 import { Toast } from './components/Toast'
 import { useLeads } from './hooks/useLeads'
 import { useUsers } from './hooks/useUsers'
@@ -720,6 +721,20 @@ export function Workspace({ user }: { user: AuthUser }) {
       ) : null}
 
       {toast ? <Toast message={toast} onDone={() => setToast('')} /> : null}
+
+      {can('leads.read') ? (
+        <SalesCopilot
+          api={api}
+          team={team}
+          currentUserId={user.id}
+          currentUserName={user.name}
+          canWriteLeads={canWriteLeads}
+          canReadInsights={can('insights.read')}
+          canReadUsers={canReadUsers}
+          onOpenLead={openLead}
+          onToast={notify}
+        />
+      ) : null}
     </div>
   )
 }
