@@ -23,7 +23,7 @@ import type { LeadsApi } from '../hooks/useLeads'
 import type { Lead, TeamMember } from '../types'
 import { SOURCE_LABELS, STATUS_LABELS } from '../types'
 import { followUpLabel, isOverdue, snoozeTomorrowMorning } from '../utils/dates'
-import { formatPhone, telLink, whatsappLink } from '../utils/phone'
+import { formatPhone, normalizePhone, telLink, whatsappLink } from '../utils/phone'
 import { PURPOSE_OPTIONS, visitSummary } from '../utils/visit'
 
 interface SalesCopilotProps {
@@ -77,11 +77,13 @@ function FormattedText({ text }: { text: string }) {
 
 function LeadDraftCard({
   draft,
+  existingPhones,
   disabled,
   onCreate,
   onDismiss,
 }: {
   draft: LeadDraft
+  existingPhones: Set<string>
   disabled: boolean
   onCreate: (finalDraft: LeadDraft) => Promise<void>
   onDismiss: () => void
@@ -95,6 +97,8 @@ function LeadDraftCard({
   const [notes, setNotes] = useState(draft.notes)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const normalizedPhone = normalizePhone(phone)
+  const isDuplicate = Boolean(normalizedPhone) && existingPhones.has(normalizedPhone)
 
   async function submit() {
     if (saving || disabled) return
@@ -124,7 +128,7 @@ function LeadDraftCard({
         <span className="copilot-card-title">
           <UserPlus size={14} /> Parsed enquiry
         </span>
-        {draft.isDuplicate ? (
+        {isDuplicate ? (
           <span className="chip overdue">Duplicate phone</span>
         ) : (
           <span className="chip status-booked">{SOURCE_LABELS[draft.source]}</span>
@@ -206,10 +210,10 @@ function LeadDraftCard({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={saving || draft.isDuplicate || !phone.trim()}
+            disabled={saving || isDuplicate || !normalizedPhone}
             onClick={() => void submit()}
           >
-            {saving ? 'Creating…' : draft.isDuplicate ? 'Already exists' : 'Create lead'}
+            {saving ? 'Creating…' : isDuplicate ? 'Already exists' : 'Create lead'}
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onDismiss}>
             Dismiss
@@ -405,14 +409,24 @@ export function SalesCopilot({
         })
         onToast('Follow-up scheduled')
       } else if (action.kind === 'bulk_snooze') {
-        for (const leadId of action.leadIds) {
-          await api.scheduleFollowUp(leadId, action.followUpAt)
+        const results = await Promise.allSettled(
+          action.leadIds.map((leadId) => api.scheduleFollowUp(leadId, action.followUpAt)),
+        )
+        const succeeded = results.filter((r) => r.status === 'fulfilled').length
+        const failed = results.length - succeeded
+        if (failed === 0) {
+          updateMessage(msgId, {
+            actionState: 'done',
+            actionMessage: `Rescheduled ${succeeded} lead${succeeded === 1 ? '' : 's'} to ${action.label}.`,
+          })
+          onToast(`Snoozed ${succeeded} overdue lead${succeeded === 1 ? '' : 's'}`)
+        } else {
+          updateMessage(msgId, {
+            actionState: 'error',
+            actionMessage: `Rescheduled ${succeeded} of ${results.length} leads (${failed} failed).`,
+          })
+          onToast(`Snoozed ${succeeded}/${results.length} leads`)
         }
-        updateMessage(msgId, {
-          actionState: 'done',
-          actionMessage: `Rescheduled ${action.leadIds.length} lead${action.leadIds.length === 1 ? '' : 's'} to ${action.label}.`,
-        })
-        onToast(`Snoozed ${action.leadIds.length} overdue leads`)
       } else if (action.kind === 'assign_lead') {
         await api.assignLead(action.leadId, action.assigneeId)
         updateMessage(msgId, {
@@ -643,6 +657,7 @@ export function SalesCopilot({
                   {msg.leadDraft ? (
                     <LeadDraftCard
                       draft={msg.leadDraft}
+                      existingPhones={api.phoneSet}
                       disabled={msg.actionState === 'done' || msg.actionState === 'cancelled'}
                       onCreate={(finalDraft) => createLeadFromDraft(msg.id, finalDraft)}
                       onDismiss={() =>
