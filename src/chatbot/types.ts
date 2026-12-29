@@ -73,11 +73,19 @@ export interface InsightCard {
   metrics: InsightMetric[]
 }
 
+export interface BriefingStat {
+  label: string
+  value: number
+  tone: 'rose' | 'amber' | 'teal' | 'neutral'
+  prompt: string
+}
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'bot'
   text: string
   createdAt: string
+  briefingStats?: BriefingStat[]
   leads?: Lead[]
   leadDraft?: LeadDraft
   whatsappDraft?: WhatsAppDraft
@@ -122,6 +130,7 @@ export interface BotContext {
 
 export interface BotResponse {
   text: string
+  briefingStats?: BriefingStat[]
   leads?: Lead[]
   leadDraft?: LeadDraft
   whatsappDraft?: WhatsAppDraft

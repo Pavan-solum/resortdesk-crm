@@ -32,6 +32,7 @@ export type ViewId =
   | 'today'
   | 'leads'
   | 'pipeline'
+  | 'calendar'
   | 'import'
   | 'insights'
   | 'users'

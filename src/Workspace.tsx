@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   CalendarClock,
+  CalendarDays,
   ChartColumn,
   ChevronDown,
+  Download,
   FileSpreadsheet,
   Kanban,
   KeyRound,
@@ -19,6 +21,7 @@ import { UsersView } from './admin/UsersView'
 import { useAuth } from './auth/AuthContext'
 import { AddEnquiryModal } from './components/AddEnquiryModal'
 import { BrandMark } from './components/BrandMark'
+import { CalendarView } from './components/CalendarView'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { ImportView } from './components/ImportView'
 import { InsightsView } from './components/InsightsView'
@@ -32,6 +35,7 @@ import { useUsers } from './hooks/useUsers'
 import type { AuthUser } from './lib/authApi'
 import type { LeadSource, LeadStatus, TeamMember, ViewId } from './types'
 import { SOURCE_LABELS, STATUS_LABELS } from './types'
+import { downloadFollowUpsIcs } from './utils/calendar'
 import { isDueToday, isOverdue } from './utils/dates'
 import { initialsOf } from './utils/people'
 import { normalizePhone } from './utils/phone'
@@ -40,6 +44,7 @@ const NAV: { id: ViewId; label: string; icon: typeof Users; access: string; admi
   { id: 'today', label: 'Today', icon: CalendarClock, access: 'leads.read' },
   { id: 'leads', label: 'Leads', icon: Users, access: 'leads.read' },
   { id: 'pipeline', label: 'Pipeline', icon: Kanban, access: 'leads.read' },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays, access: 'leads.read' },
   { id: 'import', label: 'Import', icon: FileSpreadsheet, access: 'leads.import' },
   { id: 'insights', label: 'Insights', icon: ChartColumn, access: 'insights.read' },
   { id: 'users', label: 'Users', icon: UserCog, access: 'users.read', admin: true },
@@ -58,6 +63,10 @@ const TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   pipeline: {
     title: 'Sales pipeline',
     subtitle: 'Track New → Contacted → Quotation → Booked.',
+  },
+  calendar: {
+    title: 'Follow-up calendar',
+    subtitle: 'Scheduled follow-ups, guest check-ins, and .ics reminders.',
   },
   import: {
     title: 'Excel import',
@@ -447,6 +456,19 @@ export function Workspace({ user }: { user: AuthUser }) {
                   />
                   <span>My follow-ups only</span>
                 </label>
+                {scopedToday.overdue.length + scopedToday.dueToday.length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      const dueLeads = [...scopedToday.overdue, ...scopedToday.dueToday]
+                      const count = downloadFollowUpsIcs(dueLeads, 'resortdesk-due-today.ics')
+                      notify(`Exported ${count} reminder${count === 1 ? '' : 's'} (.ics)`)
+                    }}
+                  >
+                    <Download size={14} /> Export due (.ics)
+                  </button>
+                ) : null}
               </div>
               <section className="section">
                 <div className="section-head">
@@ -594,6 +616,27 @@ export function Workspace({ user }: { user: AuthUser }) {
                 </label>
               </div>
               <PipelineView leads={pipelineLeads} onOpen={openLead} />
+            </section>
+          ) : null}
+
+          {view === 'calendar' ? (
+            <section className="section">
+              <div className="toolbar">
+                <label className="mine-toggle inline">
+                  <input
+                    type="checkbox"
+                    checked={mineOnly}
+                    onChange={(e) => setMineOnly(e.target.checked)}
+                  />
+                  <span>My calendar only</span>
+                </label>
+              </div>
+              <CalendarView
+                leads={pipelineLeads}
+                team={team}
+                onOpenLead={openLead}
+                onToast={notify}
+              />
             </section>
           ) : null}
 
