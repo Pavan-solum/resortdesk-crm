@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { format, parseISO } from 'date-fns'
-import { MessageCircle, Phone, X } from 'lucide-react'
+import { CalendarPlus, ExternalLink, MessageCircle, Phone, X } from 'lucide-react'
 import type { Lead, LeadStatus, TeamMember } from '../types'
 import { PIPELINE_ORDER, SOURCE_LABELS, STATUS_LABELS, WHATSAPP_TEMPLATES } from '../types'
+import { downloadLeadIcs, googleCalendarUrl, outlookCalendarUrl } from '../utils/calendar'
 import {
   fromDatetimeLocalValue,
   snoozeInDays,
@@ -329,6 +330,40 @@ export function LeadDetail({
               Save follow-up
             </button>
           </div>
+          {lead.followUpAt ? (
+            <div className="cal-export-row">
+              <span className="cal-export-label">Add reminder to calendar:</span>
+              <div className="cal-export-buttons">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => downloadLeadIcs(lead)}
+                >
+                  <CalendarPlus size={14} /> .ics (15m alarm)
+                </button>
+                {googleCalendarUrl(lead) ? (
+                  <a
+                    className="btn btn-ghost btn-sm"
+                    href={googleCalendarUrl(lead)!}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Google <ExternalLink size={12} />
+                  </a>
+                ) : null}
+                {outlookCalendarUrl(lead) ? (
+                  <a
+                    className="btn btn-ghost btn-sm"
+                    href={outlookCalendarUrl(lead)!}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Outlook <ExternalLink size={12} />
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </form>
 
         <form className="form-grid" onSubmit={saveNote}>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  CalendarPlus,
   Check,
   Clock,
   Copy,
@@ -22,6 +23,7 @@ import type {
 import type { LeadsApi } from '../hooks/useLeads'
 import type { Lead, TeamMember } from '../types'
 import { SOURCE_LABELS, STATUS_LABELS } from '../types'
+import { downloadLeadIcs } from '../utils/calendar'
 import { followUpLabel, isOverdue, snoozeTomorrowMorning } from '../utils/dates'
 import { formatPhone, normalizePhone, telLink, whatsappLink } from '../utils/phone'
 import { PURPOSE_OPTIONS, visitSummary } from '../utils/visit'
@@ -635,6 +637,23 @@ export function SalesCopilot({
                             >
                               <MessageCircle size={14} />
                             </button>
+                            {lead.followUpAt &&
+                            lead.status !== 'booked' &&
+                            lead.status !== 'lost' ? (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon btn-sm"
+                                onClick={() => {
+                                  if (downloadLeadIcs(lead)) {
+                                    onToast(`Downloaded .ics reminder for ${lead.name.trim() || lead.phone}`)
+                                  }
+                                }}
+                                aria-label={`Add ${lead.name || lead.phone} to calendar`}
+                                title="Download .ics reminder (15m before)"
+                              >
+                                <CalendarPlus size={14} />
+                              </button>
+                            ) : null}
                             {canWriteLeads &&
                             lead.status !== 'booked' &&
                             lead.status !== 'lost' ? (
