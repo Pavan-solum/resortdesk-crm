@@ -1,18 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { format, parseISO } from 'date-fns'
 import {
+  AlertTriangle,
   CalendarPlus,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Phone,
   RotateCcw,
   Send,
   Sparkles,
+  Sun,
+  TrendingUp,
   UserPlus,
+  Users,
   X,
+  Zap,
 } from 'lucide-react'
-import { buildMorningBriefing, getDefaultSuggestions, handleUserMessage } from '../chatbot/engine'
+import { buildMorningBriefing, handleUserMessage } from '../chatbot/engine'
 import type {
   BotContext,
   ChatMessage,
@@ -40,8 +49,22 @@ interface SalesCopilotProps {
   onToast: (message: string) => void
 }
 
+interface QuickPrompt {
+  label: string
+  prompt: string
+  icon: typeof Sun
+}
+
 function uid(): string {
   return `msg-${Math.random().toString(36).slice(2, 9)}`
+}
+
+function formatMsgTime(iso: string): string {
+  try {
+    return format(parseISO(iso), 'h:mm a')
+  } catch {
+    return ''
+  }
 }
 
 /** Safe inline formatter for **bold**, *italic*, and `code` (no HTML injection). */
@@ -64,13 +87,31 @@ function renderInline(line: string, keyPrefix: string) {
 
 function FormattedText({ text }: { text: string }) {
   const lines = text.split('\n')
+  const blocks: Array<{ kind: 'p' | 'ul'; items: string[] }> = []
+
+  for (const raw of lines) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    if (trimmed.startsWith('• ')) {
+      const last = blocks[blocks.length - 1]
+      if (last && last.kind === 'ul') last.items.push(trimmed.slice(2))
+      else blocks.push({ kind: 'ul', items: [trimmed.slice(2)] })
+    } else {
+      blocks.push({ kind: 'p', items: [trimmed] })
+    }
+  }
+
   return (
     <div className="copilot-text">
-      {lines.map((line, i) =>
-        line.trim() === '' ? (
-          <div key={i} className="copilot-spacer" />
+      {blocks.map((block, i) =>
+        block.kind === 'ul' ? (
+          <ul key={i} className="copilot-list">
+            {block.items.map((item, j) => (
+              <li key={j}>{renderInline(item, `li-${i}-${j}`)}</li>
+            ))}
+          </ul>
         ) : (
-          <p key={i}>{renderInline(line, `l-${i}`)}</p>
+          <p key={i}>{renderInline(block.items[0], `p-${i}`)}</p>
         ),
       )}
     </div>
@@ -137,6 +178,23 @@ function LeadDraftCard({
         )}
       </div>
 
+      {draft.detectedFields.length > 0 ? (
+        <div className="copilot-detected-row">
+          {draft.detectedFields.map((field) => (
+            <span key={field} className="copilot-detected-tag">
+              <Check size={11} aria-hidden /> {field}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {isDuplicate ? (
+        <div className="copilot-dup-banner" role="alert">
+          <AlertTriangle size={14} aria-hidden />
+          <span>{formatPhone(phone)} is already saved. Edit the phone number to add as a new lead.</span>
+        </div>
+      ) : null}
+
       <div className="copilot-draft-grid">
         <label className="copilot-field">
           <span>Phone *</span>
@@ -195,7 +253,7 @@ function LeadDraftCard({
         </label>
       </div>
 
-      <label className="copilot-field" style={{ marginTop: '0.45rem' }}>
+      <label className="copilot-field">
         <span>Notes</span>
         <textarea
           rows={2}
@@ -205,7 +263,11 @@ function LeadDraftCard({
         />
       </label>
 
-      {error ? <p className="error-text" role="alert">{error}</p> : null}
+      {error ? (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {!disabled ? (
         <div className="copilot-card-actions">
@@ -241,12 +303,12 @@ function WhatsAppDraftCard({ draft }: { draft: WhatsAppDraft }) {
   }
 
   return (
-    <div className="copilot-card">
+    <div className="copilot-card copilot-wa-card">
       <div className="copilot-card-head">
-        <span className="copilot-card-title">
+        <span className="copilot-card-title copilot-wa-title">
           <MessageCircle size={14} /> {draft.toneLabel}
         </span>
-        <span className="chip">{formatPhone(draft.phone)}</span>
+        <span className="chip copilot-wa-phone">{formatPhone(draft.phone)}</span>
       </div>
       <textarea
         className="copilot-wa-textarea"
@@ -255,19 +317,22 @@ function WhatsAppDraftCard({ draft }: { draft: WhatsAppDraft }) {
         onChange={(e) => setMessage(e.target.value)}
         aria-label={`WhatsApp message for ${draft.leadName}`}
       />
-      <div className="copilot-card-actions">
-        <a
-          className="btn btn-primary btn-sm"
-          href={whatsappLink(draft.phone, message)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <MessageCircle size={14} /> Open in WhatsApp
-        </a>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyMessage()}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+      <div className="copilot-wa-foot">
+        <span className="copilot-char-count">{message.length} chars</span>
+        <div className="copilot-card-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyMessage()}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          <a
+            className="btn btn-sm copilot-wa-btn"
+            href={whatsappLink(draft.phone, message)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <MessageCircle size={14} /> Open in WhatsApp
+          </a>
+        </div>
       </div>
     </div>
   )
@@ -285,6 +350,8 @@ export function SalesCopilot({
   onToast,
 }: SalesCopilotProps) {
   const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [thinking, setThinking] = useState(false)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [busyActionId, setBusyActionId] = useState<string | null>(null)
@@ -318,7 +385,21 @@ export function SalesCopilot({
     ],
   )
 
-  const quickPrompts = useMemo(() => getDefaultSuggestions(ctx), [ctx])
+  const quickPrompts = useMemo<QuickPrompt[]>(() => {
+    const list: QuickPrompt[] = [
+      { label: 'Briefing', prompt: 'Morning briefing', icon: Sun },
+      { label: 'Overdue', prompt: 'Show overdue leads', icon: AlertTriangle },
+      { label: 'Stuck quotes', prompt: 'Stuck in quotation', icon: Clock },
+      { label: 'Draft WA', prompt: 'Draft WhatsApp', icon: MessageCircle },
+    ]
+    if (canReadInsights) {
+      list.push(
+        { label: 'Workload', prompt: 'Team workload', icon: Users },
+        { label: 'Conversion', prompt: 'Conversion & best source', icon: TrendingUp },
+      )
+    }
+    return list
+  }, [canReadInsights])
 
   function seedWelcome() {
     const briefing = buildMorningBriefing(ctx)
@@ -347,8 +428,10 @@ export function SalesCopilot({
 
   useEffect(() => {
     if (!open) return
+    // Keep the initial Morning Briefing anchored at the top so KPI tiles stay visible.
+    if (messages.length <= 1 && !thinking) return
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, open])
+  }, [messages, thinking, open])
 
   useEffect(() => {
     if (!open) return
@@ -359,25 +442,39 @@ export function SalesCopilot({
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
 
+  // Auto-grow composer textarea smoothly when pasting multi-line texts
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  }, [input])
+
   function sendText(raw: string) {
     const trimmed = raw.trim()
-    if (!trimmed) return
+    if (!trimmed || thinking) return
     const userMsg: ChatMessage = {
       id: uid(),
       role: 'user',
       text: trimmed,
       createdAt: new Date().toISOString(),
     }
-    const reply = handleUserMessage(trimmed, ctx)
-    const botMsg: ChatMessage = {
-      id: uid(),
-      role: 'bot',
-      createdAt: new Date().toISOString(),
-      ...reply,
-      actionState: reply.action || reply.leadDraft ? 'pending' : undefined,
-    }
-    setMessages((prev) => [...prev, userMsg, botMsg])
+    setMessages((prev) => [...prev, userMsg])
     setInput('')
+    setThinking(true)
+
+    window.setTimeout(() => {
+      const reply = handleUserMessage(trimmed, ctx)
+      const botMsg: ChatMessage = {
+        id: uid(),
+        role: 'bot',
+        createdAt: new Date().toISOString(),
+        ...reply,
+        actionState: reply.action || reply.leadDraft ? 'pending' : undefined,
+      }
+      setMessages((prev) => [...prev, botMsg])
+      setThinking(false)
+    }, 170)
   }
 
   function handleSubmit(e: FormEvent) {
@@ -484,7 +581,9 @@ export function SalesCopilot({
         aria-label="Open Sales Copilot"
         data-testid="copilot-launcher"
       >
-        <Sparkles size={18} aria-hidden />
+        <span className="copilot-launcher-icon" aria-hidden>
+          <Sparkles size={17} />
+        </span>
         <span className="copilot-launcher-label">Copilot</span>
         {api.overdue.length > 0 ? (
           <span className="copilot-launcher-badge">{api.overdue.length}</span>
@@ -492,13 +591,9 @@ export function SalesCopilot({
       </button>
 
       {open ? (
-        <div
-          className="copilot-backdrop"
-          onClick={() => setOpen(false)}
-          role="presentation"
-        >
+        <div className="copilot-backdrop" onClick={() => setOpen(false)} role="presentation">
           <aside
-            className="copilot-drawer"
+            className={`copilot-drawer${expanded ? ' expanded' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-label="Sales Copilot"
@@ -508,19 +603,33 @@ export function SalesCopilot({
             <header className="copilot-head">
               <div className="copilot-head-title">
                 <span className="copilot-avatar" aria-hidden>
-                  <Sparkles size={16} />
+                  <Sparkles size={17} />
                 </span>
                 <div>
-                  <h2>Sales Copilot</h2>
-                  <p>Local assistant · scoped to your permissions</p>
+                  <div className="copilot-head-row">
+                    <h2>Sales Copilot</h2>
+                    <span className="copilot-status-pill">
+                      <i aria-hidden /> Ready
+                    </span>
+                  </div>
+                  <p>Role-scoped assistant · instant &amp; private</p>
                 </div>
               </div>
               <div className="copilot-head-actions">
                 <button
                   type="button"
+                  className="btn btn-ghost btn-icon btn-sm copilot-expand-btn"
+                  onClick={() => setExpanded((v) => !v)}
+                  title={expanded ? 'Compact view' : 'Expand view'}
+                  aria-label={expanded ? 'Compact view' : 'Expand view'}
+                >
+                  {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                </button>
+                <button
+                  type="button"
                   className="btn btn-ghost btn-icon btn-sm"
                   onClick={seedWelcome}
-                  title="Reset chat & refresh briefing"
+                  title="Refresh briefing & reset chat"
                   aria-label="Reset chat"
                 >
                   <RotateCcw size={15} />
@@ -537,14 +646,15 @@ export function SalesCopilot({
             </header>
 
             <div className="copilot-chips" role="list" aria-label="Quick prompts">
-              {quickPrompts.map((prompt) => (
+              {quickPrompts.map(({ label, prompt, icon: Icon }) => (
                 <button
                   key={prompt}
                   type="button"
-                  className="pill copilot-chip"
+                  className="copilot-chip"
                   onClick={() => sendText(prompt)}
                 >
-                  {prompt}
+                  <Icon size={13} aria-hidden />
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -553,226 +663,300 @@ export function SalesCopilot({
               {messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`copilot-msg ${msg.role}`}
+                  className={`copilot-row ${msg.role}`}
                   data-testid={`copilot-msg-${msg.role}`}
                 >
-                  <FormattedText text={msg.text} />
-
-                  {msg.insight ? (
-                    <div className="copilot-card copilot-insight">
-                      <div className="copilot-card-head">
-                        <span className="copilot-card-title">{msg.insight.title}</span>
-                        {msg.insight.subtitle ? (
-                          <span className="copilot-insight-sub">{msg.insight.subtitle}</span>
-                        ) : null}
-                      </div>
-                      <div className="copilot-bars">
-                        {msg.insight.metrics.map((metric) => (
-                          <div key={metric.label} className="copilot-bar-row">
-                            <div className="copilot-bar-label">
-                              <strong>{metric.label}</strong>
-                              <span>{metric.value}</span>
-                            </div>
-                            <div className="bar-track">
-                              <div
-                                className={`bar-fill copilot-fill-${metric.tone ?? 'teal'}`}
-                                style={{ width: `${Math.max(4, metric.percent ?? 0)}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                  {msg.role === 'bot' ? (
+                    <span className="copilot-msg-avatar" aria-hidden>
+                      <Sparkles size={13} />
+                    </span>
                   ) : null}
 
-                  {msg.leads && msg.leads.length > 0 ? (
-                    <div className="copilot-lead-list">
-                      {msg.leads.map((lead) => (
-                        <div key={lead.id} className="copilot-lead-item">
-                          <button
-                            type="button"
-                            className="copilot-lead-open"
-                            onClick={() => {
-                              setOpen(false)
-                              onOpenLead(lead.id)
-                            }}
-                          >
-                            <div className="copilot-lead-top">
-                              <strong>{lead.name.trim() || 'Unnamed enquiry'}</strong>
-                              <span className={`chip status-${lead.status}`}>
-                                {STATUS_LABELS[lead.status]}
-                              </span>
-                            </div>
-                            <div className="copilot-lead-meta">
-                              <span>{formatPhone(lead.phone)}</span>
-                              {lead.followUpAt ? (
-                                <span className={isOverdue(lead.followUpAt) ? 'copilot-overdue' : ''}>
-                                  · {followUpLabel(lead.followUpAt)}
-                                </span>
-                              ) : null}
-                            </div>
-                            {visitSummary(lead) ? (
-                              <div className="copilot-lead-visit">{visitSummary(lead)}</div>
-                            ) : null}
-                          </button>
-                          <div className="copilot-lead-actions">
-                            <a
-                              className="btn btn-secondary btn-icon btn-sm"
-                              href={telLink(lead.phone)}
-                              aria-label={`Call ${lead.name || lead.phone}`}
-                              title="Call"
-                            >
-                              <Phone size={14} />
-                            </a>
+                  <div className="copilot-bubble-col">
+                    <div className={`copilot-msg ${msg.role}`}>
+                      {msg.briefingStats && msg.briefingStats.length > 0 ? (
+                        <div className="copilot-kpi-grid" aria-label="Daily briefing summary">
+                          {msg.briefingStats.map((stat) => (
                             <button
+                              key={stat.label}
                               type="button"
-                              className="btn btn-secondary btn-icon btn-sm"
-                              onClick={() =>
-                                sendText(
-                                  `Draft WhatsApp for ${lead.name.trim().split(/\s+/)[0] || lead.phone}`,
-                                )
-                              }
-                              aria-label={`Draft WhatsApp for ${lead.name || lead.phone}`}
-                              title="Draft WhatsApp"
+                              className={`copilot-kpi tone-${stat.tone}`}
+                              onClick={() => sendText(stat.prompt)}
                             >
-                              <MessageCircle size={14} />
+                              <strong>{stat.value}</strong>
+                              <span>{stat.label}</span>
                             </button>
-                            {lead.followUpAt &&
-                            lead.status !== 'booked' &&
-                            lead.status !== 'lost' ? (
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-icon btn-sm"
-                                onClick={() => {
-                                  if (downloadLeadIcs(lead)) {
-                                    onToast(`Downloaded .ics reminder for ${lead.name.trim() || lead.phone}`)
-                                  }
-                                }}
-                                aria-label={`Add ${lead.name || lead.phone} to calendar`}
-                                title="Download .ics reminder (15m before)"
-                              >
-                                <CalendarPlus size={14} />
-                              </button>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <FormattedText text={msg.text} />
+
+                      {msg.insight ? (
+                        <div className="copilot-card copilot-insight">
+                          <div className="copilot-card-head">
+                            <span className="copilot-card-title">
+                              <TrendingUp size={14} /> {msg.insight.title}
+                            </span>
+                            {msg.insight.subtitle ? (
+                              <span className="copilot-insight-sub">{msg.insight.subtitle}</span>
                             ) : null}
-                            {canWriteLeads &&
-                            lead.status !== 'booked' &&
-                            lead.status !== 'lost' ? (
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-icon btn-sm"
-                                onClick={() => void quickSnoozeLead(lead)}
-                                aria-label={`Snooze ${lead.name || lead.phone} to tomorrow`}
-                                title="Snooze to tomorrow 10 AM"
-                              >
-                                <Clock size={14} />
-                              </button>
-                            ) : null}
+                          </div>
+                          <div className="copilot-bars">
+                            {msg.insight.metrics.map((metric) => (
+                              <div key={metric.label} className="copilot-bar-row">
+                                <div className="copilot-bar-label">
+                                  <strong>{metric.label}</strong>
+                                  <span>{metric.value}</span>
+                                </div>
+                                <div className="bar-track copilot-bar-track">
+                                  <div
+                                    className={`bar-fill copilot-fill-${metric.tone ?? 'teal'}`}
+                                    style={{ width: `${Math.max(5, metric.percent ?? 0)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  ) : null}
+                      ) : null}
 
-                  {msg.leadDraft ? (
-                    <LeadDraftCard
-                      draft={msg.leadDraft}
-                      existingPhones={api.phoneSet}
-                      disabled={msg.actionState === 'done' || msg.actionState === 'cancelled'}
-                      onCreate={(finalDraft) => createLeadFromDraft(msg.id, finalDraft)}
-                      onDismiss={() =>
-                        updateMessage(msg.id, {
-                          actionState: 'cancelled',
-                          actionMessage: 'Dismissed.',
-                        })
-                      }
-                    />
-                  ) : null}
+                      {msg.leads && msg.leads.length > 0 ? (
+                        <div className="copilot-lead-list">
+                          {msg.leads.map((lead) => {
+                            const overdue = isOverdue(lead.followUpAt)
+                            const assignee = team.find((m) => m.id === lead.assigneeId)
+                            return (
+                              <div
+                                key={lead.id}
+                                className={`copilot-lead-item status-stripe-${lead.status}${overdue ? ' is-overdue' : ''}`}
+                              >
+                                <button
+                                  type="button"
+                                  className="copilot-lead-open"
+                                  onClick={() => {
+                                    setOpen(false)
+                                    onOpenLead(lead.id)
+                                  }}
+                                >
+                                  <div className="copilot-lead-top">
+                                    <strong>{lead.name.trim() || 'Unnamed enquiry'}</strong>
+                                    <span className={`chip status-${lead.status}`}>
+                                      {STATUS_LABELS[lead.status]}
+                                    </span>
+                                    {assignee ? (
+                                      <span className="copilot-assignee-pill" title={assignee.name}>
+                                        {assignee.initials}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="copilot-lead-meta">
+                                    <span>{formatPhone(lead.phone)}</span>
+                                    {lead.followUpAt ? (
+                                      <span className={overdue ? 'copilot-overdue' : ''}>
+                                        · {followUpLabel(lead.followUpAt)}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {visitSummary(lead) ? (
+                                    <div className="copilot-lead-visit">{visitSummary(lead)}</div>
+                                  ) : null}
+                                </button>
+                                <div className="copilot-lead-actions">
+                                  <a
+                                    className="copilot-icon-btn"
+                                    href={telLink(lead.phone)}
+                                    aria-label={`Call ${lead.name || lead.phone}`}
+                                    title="Call"
+                                  >
+                                    <Phone size={14} />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    className="copilot-icon-btn wa"
+                                    onClick={() =>
+                                      sendText(
+                                        `Draft WhatsApp for ${lead.name.trim().split(/\s+/)[0] || lead.phone}`,
+                                      )
+                                    }
+                                    aria-label={`Draft WhatsApp for ${lead.name || lead.phone}`}
+                                    title="Draft WhatsApp"
+                                  >
+                                    <MessageCircle size={14} />
+                                  </button>
+                                  {lead.followUpAt &&
+                                  lead.status !== 'booked' &&
+                                  lead.status !== 'lost' ? (
+                                    <button
+                                      type="button"
+                                      className="copilot-icon-btn"
+                                      onClick={() => {
+                                        if (downloadLeadIcs(lead)) {
+                                          onToast(
+                                            `Downloaded .ics reminder for ${lead.name.trim() || lead.phone}`,
+                                          )
+                                        }
+                                      }}
+                                      aria-label={`Add ${lead.name || lead.phone} to calendar`}
+                                      title="Download .ics reminder (15m before)"
+                                    >
+                                      <CalendarPlus size={14} />
+                                    </button>
+                                  ) : null}
+                                  {canWriteLeads &&
+                                  lead.status !== 'booked' &&
+                                  lead.status !== 'lost' ? (
+                                    <button
+                                      type="button"
+                                      className="copilot-icon-btn"
+                                      onClick={() => void quickSnoozeLead(lead)}
+                                      aria-label={`Snooze ${lead.name || lead.phone} to tomorrow`}
+                                      title="Snooze to tomorrow 10 AM"
+                                    >
+                                      <Clock size={14} />
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ) : null}
 
-                  {msg.whatsappDraft ? <WhatsAppDraftCard draft={msg.whatsappDraft} /> : null}
+                      {msg.leadDraft ? (
+                        <LeadDraftCard
+                          draft={msg.leadDraft}
+                          existingPhones={api.phoneSet}
+                          disabled={msg.actionState === 'done' || msg.actionState === 'cancelled'}
+                          onCreate={(finalDraft) => createLeadFromDraft(msg.id, finalDraft)}
+                          onDismiss={() =>
+                            updateMessage(msg.id, {
+                              actionState: 'cancelled',
+                              actionMessage: 'Dismissed.',
+                            })
+                          }
+                        />
+                      ) : null}
 
-                  {msg.action ? (
-                    <div className="copilot-card copilot-action-card">
-                      <p className="copilot-action-summary">{msg.action.summary}</p>
-                      {msg.actionState === 'pending' ? (
-                        <div className="copilot-card-actions">
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            disabled={busyActionId === msg.id}
-                            onClick={() => void executeAction(msg.id, msg.action!)}
-                          >
-                            {busyActionId === msg.id ? 'Applying…' : 'Confirm'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={busyActionId === msg.id}
-                            onClick={() =>
-                              updateMessage(msg.id, {
-                                actionState: 'cancelled',
-                                actionMessage: 'Cancelled.',
-                              })
-                            }
-                          >
-                            Cancel
-                          </button>
+                      {msg.whatsappDraft ? <WhatsAppDraftCard draft={msg.whatsappDraft} /> : null}
+
+                      {msg.action ? (
+                        <div
+                          className={`copilot-card copilot-action-card state-${msg.actionState ?? 'pending'}`}
+                        >
+                          <div className="copilot-action-head">
+                            <Zap size={14} aria-hidden />
+                            <p className="copilot-action-summary">{msg.action.summary}</p>
+                          </div>
+                          {msg.actionState === 'pending' ? (
+                            <div className="copilot-card-actions">
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={busyActionId === msg.id}
+                                onClick={() => void executeAction(msg.id, msg.action!)}
+                              >
+                                {busyActionId === msg.id ? 'Applying…' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={busyActionId === msg.id}
+                                onClick={() =>
+                                  updateMessage(msg.id, {
+                                    actionState: 'cancelled',
+                                    actionMessage: 'Cancelled.',
+                                  })
+                                }
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {msg.actionMessage ? (
+                        <div
+                          className={`copilot-action-result${msg.actionState === 'error' ? ' error' : ''}${msg.actionState === 'cancelled' ? ' muted' : ''}`}
+                        >
+                          {msg.actionState === 'done' ? (
+                            <CheckCircle2 size={14} aria-hidden />
+                          ) : msg.actionState === 'error' ? (
+                            <AlertTriangle size={14} aria-hidden />
+                          ) : null}
+                          <span>{msg.actionMessage}</span>
+                        </div>
+                      ) : null}
+
+                      {msg.suggestions && msg.suggestions.length > 0 ? (
+                        <div className="copilot-inline-suggestions">
+                          {msg.suggestions.map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              className="copilot-suggest-btn"
+                              onClick={() => sendText(s)}
+                            >
+                              {s}
+                            </button>
+                          ))}
                         </div>
                       ) : null}
                     </div>
-                  ) : null}
-
-                  {msg.actionMessage ? (
-                    <p
-                      className={`copilot-action-result${msg.actionState === 'error' ? ' error' : ''}`}
-                    >
-                      {msg.actionMessage}
-                    </p>
-                  ) : null}
-
-                  {msg.suggestions && msg.suggestions.length > 0 ? (
-                    <div className="copilot-inline-suggestions">
-                      {msg.suggestions.map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          className="pill"
-                          onClick={() => sendText(s)}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                    <time className="copilot-time" dateTime={msg.createdAt}>
+                      {formatMsgTime(msg.createdAt)}
+                    </time>
+                  </div>
                 </div>
               ))}
+
+              {thinking ? (
+                <div className="copilot-row bot" aria-live="polite" aria-label="Thinking">
+                  <span className="copilot-msg-avatar" aria-hidden>
+                    <Sparkles size={13} />
+                  </span>
+                  <div className="copilot-msg bot copilot-typing">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                </div>
+              ) : null}
               <div ref={endRef} />
             </div>
 
             <form className="copilot-composer" onSubmit={handleSubmit}>
-              <textarea
-                ref={inputRef}
-                rows={1}
-                placeholder="Ask about leads, run a command, or paste a WhatsApp enquiry…"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    sendText(input)
-                  }
-                }}
-                aria-label="Message Sales Copilot"
-                data-testid="copilot-input"
-              />
-              <button
-                type="submit"
-                className="btn btn-primary btn-icon"
-                disabled={!input.trim()}
-                aria-label="Send message"
-                data-testid="copilot-send"
-              >
-                <Send size={16} />
-              </button>
+              <div className="copilot-composer-box">
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  placeholder="Ask, command, or paste a WhatsApp enquiry…"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      sendText(input)
+                    }
+                  }}
+                  aria-label="Message Sales Copilot"
+                  data-testid="copilot-input"
+                />
+                <button
+                  type="submit"
+                  className="copilot-send-btn"
+                  disabled={!input.trim() || thinking}
+                  aria-label="Send message"
+                  data-testid="copilot-send"
+                >
+                  <Send size={16} />
+                </button>
+              </div>
+              <div className="copilot-composer-hint">
+                <span>Paste any text with a phone number to create a lead</span>
+                <kbd>Enter ↵</kbd>
+              </div>
             </form>
           </aside>
         </div>

@@ -80,9 +80,14 @@ function buildWhatsAppDraft(lead: Lead, requestedTone?: string): WhatsAppDraft {
   if (lead.visitDate) details.push(`check-in on ${formatVisitDate(lead.visitDate)}`)
   if (lead.days) details.push(`${lead.days} day${lead.days === 1 ? '' : 's'}`)
   if (lead.people) details.push(`${lead.people} guest${lead.people === 1 ? '' : 's'}`)
-  if (lead.purpose) details.push(`(${lead.purpose})`)
+  const purposeSuffix = lead.purpose ? ` (${lead.purpose})` : ''
 
-  const detailClause = details.length > 0 ? ` for your ${details.join(', ')}` : ''
+  const detailClause =
+    details.length > 0
+      ? ` for your ${details.join(', ')}${purposeSuffix}`
+      : purposeSuffix
+        ? ` for your${purposeSuffix} enquiry`
+        : ''
   const noteHint =
     lead.notes && lead.notes.length <= 90 && !lead.notes.includes('\n')
       ? ` We noted your preference: "${lead.notes.trim()}".`
@@ -155,12 +160,33 @@ export function buildMorningBriefing(ctx: BotContext): BotResponse {
     (l) => l.status === 'quotation' && hoursSince(l.updatedAt) >= 48,
   )
 
-  const lines: string[] = [
-    `Good day, ${ctx.currentUserName.split(/\s+/)[0]}! Here's your live focus summary:`,
-    `• ${overdue.length} overdue follow-up${overdue.length === 1 ? '' : 's'}`,
-    `• ${dueToday.length} due today`,
-    `• ${stuckQuotes.length} quotation${stuckQuotes.length === 1 ? '' : 's'} untouched for 48h+`,
-    `• ${openLeads.length} total open lead${openLeads.length === 1 ? '' : 's'}`,
+  const firstName = ctx.currentUserName.split(/\s+/)[0] || 'there'
+
+  const briefingStats = [
+    {
+      label: 'Overdue',
+      value: overdue.length,
+      tone: 'rose' as const,
+      prompt: 'Show overdue leads',
+    },
+    {
+      label: 'Due today',
+      value: dueToday.length,
+      tone: 'amber' as const,
+      prompt: 'Show due today',
+    },
+    {
+      label: 'Stuck 48h+',
+      value: stuckQuotes.length,
+      tone: 'teal' as const,
+      prompt: 'Stuck in quotation',
+    },
+    {
+      label: 'Open',
+      value: openLeads.length,
+      tone: 'neutral' as const,
+      prompt: 'Show open leads',
+    },
   ]
 
   const top = [...overdue, ...dueToday, ...stuckQuotes].filter(
@@ -181,11 +207,12 @@ export function buildMorningBriefing(ctx: BotContext): BotResponse {
   return {
     text:
       top.length > 0
-        ? `${lines.join('\n')}\n\nPrioritized next touches below (ranked by urgency, upcoming check-in & group size):`
-        : `${lines.join('\n')}\n\nYou're completely caught up! Paste a WhatsApp enquiry here anytime to create a lead.`,
+        ? `Good day, **${firstName}**! Tap any tile above to filter, or start with your highest-priority follow-ups below:`
+        : `Good day, **${firstName}**! You're completely caught up — paste a WhatsApp enquiry below anytime to create a lead.`,
+    briefingStats,
     leads: top,
     action,
-    suggestions: ['Stuck in quotation', 'Draft WhatsApp', 'Paste a WhatsApp enquiry'],
+    suggestions: ['Stuck in quotation', 'Draft WhatsApp', ...(ctx.canReadInsights ? ['Team workload'] : [])],
   }
 }
 
