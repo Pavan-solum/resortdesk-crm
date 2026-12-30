@@ -14,6 +14,7 @@ import { formatDateTime, initialsOf } from '../utils/people'
 
 interface UsersViewProps {
   currentUserId: string
+  canWrite: boolean
   onChanged: () => void
   notify: (message: string) => void
 }
@@ -24,7 +25,7 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback
 }
 
-export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) {
+export function UsersView({ currentUserId, canWrite, onChanged, notify }: UsersViewProps) {
   const [users, setUsers] = useState<UserDto[]>([])
   const [roles, setRoles] = useState<RoleDto[]>([])
   const [loading, setLoading] = useState(true)
@@ -99,14 +100,16 @@ export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) 
               aria-label="Search users"
             />
           </label>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            data-testid="add-user-btn"
-            onClick={() => setModal({ mode: 'create' })}
-          >
-            <Plus size={16} /> Add user
-          </button>
+          {canWrite ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              data-testid="add-user-btn"
+              onClick={() => setModal({ mode: 'create' })}
+            >
+              <Plus size={16} /> Add account
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -137,7 +140,7 @@ export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) 
                 <th>Role</th>
                 <th>Status</th>
                 <th>Last login</th>
-                <th aria-label="Actions" />
+                {canWrite ? <th aria-label="Actions" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -160,20 +163,24 @@ export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) 
                     </td>
                     <td className="cell-email" data-label="Email">{user.email}</td>
                     <td data-label="Role">
-                      <select
-                        className="table-select"
-                        aria-label={`Role for ${user.name}`}
-                        data-testid={`user-role-select-${user.email}`}
-                        value={user.role?.id ?? ''}
-                        disabled={busy}
-                        onChange={(e) => void applyUpdate(user, { roleId: e.target.value })}
-                      >
-                        {roles.map((role) => (
-                          <option key={role.id} value={role.id}>
-                            {role.name}
-                          </option>
-                        ))}
-                      </select>
+                      {canWrite ? (
+                        <select
+                          className="table-select"
+                          aria-label={`Role for ${user.name}`}
+                          data-testid={`user-role-select-${user.email}`}
+                          value={user.role?.id ?? ''}
+                          disabled={busy}
+                          onChange={(e) => void applyUpdate(user, { roleId: e.target.value })}
+                        >
+                          {roles.map((role) => (
+                            <option key={role.id} value={role.id}>
+                              {role.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>{user.role?.name ?? 'No role'}</span>
+                      )}
                     </td>
                     <td data-label="Status">
                       <span className={`status-pill ${user.active ? 'is-active' : 'is-inactive'}`}>
@@ -181,27 +188,29 @@ export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) 
                       </span>
                     </td>
                     <td className="cell-muted" data-label="Last login">{formatDateTime(user.lastLoginAt)}</td>
-                    <td data-label="Actions">
-                      <div className="row-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          data-testid={`user-reset-${user.email}`}
-                          onClick={() => setModal({ mode: 'reset', user })}
-                        >
-                          <KeyRound size={14} /> Reset password
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${user.active ? 'btn-danger' : 'btn-secondary'}`}
-                          data-testid={`user-toggle-${user.email}`}
-                          disabled={busy}
-                          onClick={() => void applyUpdate(user, { active: !user.active })}
-                        >
-                          {busy ? 'Saving…' : user.active ? 'Deactivate' : 'Activate'}
-                        </button>
-                      </div>
-                    </td>
+                    {canWrite ? (
+                      <td data-label="Actions">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            data-testid={`user-reset-${user.email}`}
+                            onClick={() => setModal({ mode: 'reset', user })}
+                          >
+                            <KeyRound size={14} /> Reset password
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${user.active ? 'btn-danger' : 'btn-secondary'}`}
+                            data-testid={`user-toggle-${user.email}`}
+                            disabled={busy}
+                            onClick={() => void applyUpdate(user, { active: !user.active })}
+                          >
+                            {busy ? 'Saving…' : user.active ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 )
               })}
@@ -210,7 +219,7 @@ export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) 
         </div>
       )}
 
-      {modal?.mode === 'create' ? (
+      {canWrite && modal?.mode === 'create' ? (
         <CreateUserModal
           roles={roles}
           onClose={() => setModal(null)}
@@ -223,7 +232,7 @@ export function UsersView({ currentUserId, onChanged, notify }: UsersViewProps) 
         />
       ) : null}
 
-      {modal?.mode === 'reset' ? (
+      {canWrite && modal?.mode === 'reset' ? (
         <ResetPasswordModal
           user={modal.user}
           onClose={() => setModal(null)}
@@ -305,7 +314,7 @@ function CreateUserModal({
           <div className="sheet-grab" />
           <div className="sheet-head">
             <div>
-              <h2 id="create-user-title">Add user</h2>
+              <h2 id="create-user-title">Add account</h2>
               <p>They sign in with this email and password.</p>
             </div>
             <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">
@@ -378,7 +387,7 @@ function CreateUserModal({
                 data-testid="user-form-submit"
                 disabled={saving}
               >
-                {saving ? 'Creating…' : 'Create user'}
+                {saving ? 'Adding…' : 'Add account'}
               </button>
             </div>
           </form>
