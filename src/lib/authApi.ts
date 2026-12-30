@@ -8,10 +8,6 @@ export interface AuthUser {
   access: string[]
 }
 
-export interface SignUpResult {
-  needsEmailConfirmation: boolean
-}
-
 function requireClient() {
   if (!supabase) {
     throw new Error('Supabase is not configured. Copy .env.example to .env.local and add your keys.')
@@ -93,26 +89,6 @@ export async function loginRequest(email: string, password: string): Promise<voi
   } catch {
     // ignore non-critical login timestamp failure
   }
-}
-
-export async function signUpRequest(
-  name: string,
-  email: string,
-  password: string,
-): Promise<SignUpResult> {
-  const client = requireClient()
-  const { data, error } = await client.auth.signUp({
-    email: email.trim().toLowerCase(),
-    password,
-    options: {
-      data: { name: name.trim() },
-      emailRedirectTo: window.location.origin,
-    },
-  })
-  if (error) {
-    throw new Error(error.message)
-  }
-  return { needsEmailConfirmation: !data.session }
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {

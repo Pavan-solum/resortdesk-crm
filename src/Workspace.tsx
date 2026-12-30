@@ -655,6 +655,7 @@ export function Workspace({ user }: { user: AuthUser }) {
           {view === 'users' && can('users.read') ? (
             <UsersView
               currentUserId={user.id}
+              canWrite={can('users.write')}
               notify={notify}
               onChanged={() => {
                 void refetchUsers()

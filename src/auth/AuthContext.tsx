@@ -14,9 +14,7 @@ import {
   logoutRequest,
   requestPasswordReset as requestPasswordResetApi,
   restoreSession,
-  signUpRequest,
   type AuthUser,
-  type SignUpResult,
 } from '../lib/authApi'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
@@ -28,7 +26,6 @@ interface AuthContextValue {
   user: AuthUser | null
   can: (code: string) => boolean
   login: (email: string, password: string) => Promise<void>
-  signup: (name: string, email: string, password: string) => Promise<SignUpResult>
   requestPasswordReset: (email: string) => Promise<void>
   logout: () => Promise<void>
   logoutAll: () => Promise<void>
@@ -103,16 +100,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated')
   }, [])
 
-  const signup = useCallback(async (name: string, email: string, password: string) => {
-    const result = await signUpRequest(name, email, password)
-    if (!result.needsEmailConfirmation) {
-      const me = await fetchMe()
-      setUser(me)
-      setStatus('authenticated')
-    }
-    return result
-  }, [])
-
   const requestPasswordReset = useCallback(async (email: string) => {
     await requestPasswordResetApi(email)
   }, [])
@@ -151,13 +138,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       can,
       login,
-      signup,
       requestPasswordReset,
       logout,
       logoutAll,
       refreshUser,
     }),
-    [status, user, can, login, signup, requestPasswordReset, logout, logoutAll, refreshUser],
+    [status, user, can, login, requestPasswordReset, logout, logoutAll, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
