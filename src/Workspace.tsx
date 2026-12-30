@@ -649,15 +649,7 @@ export function Workspace({ user }: { user: AuthUser }) {
           ) : null}
 
           {view === 'insights' ? (
-            <InsightsView
-              leads={api.leads}
-              winRate={api.stats.winRate}
-              booked={api.stats.booked}
-              lost={api.stats.lost}
-              bySource={api.insights.bySource}
-              byStatus={api.insights.byStatus}
-              staffStats={api.insights.staffStats}
-            />
+            <InsightsView leads={api.leads} team={team} />
           ) : null}
 
           {view === 'users' && can('users.read') ? (
